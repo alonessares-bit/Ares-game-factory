@@ -3,13 +3,46 @@ Three-dimensional mountain sports for WebGL 2.
 
 自研资产
 山体基于造场 12 月 15 日 Alpine Line 自研地形数据，AW04 重新生成双峰高程、蚀刻细节和高低分辨率光照烘焙图，未嵌入外部摄影。
-运动员及装备、地形分段、冰隙、山地设施、滑行雪迹、对手、交互与高光回放由本项目程序生成或改编自同一自研版本。
-原创配乐《林线之上》由本项目编写的乐谱与合成器实时演奏。环境与动作声使用 Web Audio 振荡器、滤波噪声和滑行参数合成。没有加载第三方商业游戏的模型、人物、截图或音轨。
+运动员及装备、地形分段、冰隙、山地设施、滑行雪迹、个人最佳影子与交互由本项目程序生成或改编自同一自研版本。
+没有加载第三方商业游戏的模型、人物、截图或音轨。
 
 AW02 至 AW04 山站增量
-村落、双层路牌、索道站房、吊厢、服装装备、雪面光影及机械声均由本工程代码生成。原创世界母图与多角度设计图用内置 ImageGen 制作，仅作设计参考。未把参考图片打入游戏。沿用造场原有授权范围，公开发行待平台复核。
+村落、双层路牌、索道站房、吊厢、服装装备、雪面光影均由本工程代码生成。原创世界母图与多角度设计图用内置 ImageGen 制作，仅作设计参考。未把参考图片打入游戏。沿用造场原有授权范围，公开发行待平台复核。
 
 第三方依赖
 Three.js r181 © 2010–2025 three.js authors, MIT. See THREE-LICENSE.txt.
 Inter © 2016 The Inter Project Authors, SIL OFL 1.1. See Inter-OFL.txt.
 Both license texts are included in the source and inline distributions.
+
+
+AW09 · Music and field recordings
+[Neolith](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100140) by Kevin MacLeod (incompetech.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Edited for a 48-bar loop, mixed with [Hard EDM Drum Loop 140 BPM](https://freesound.org/people/Fupicat/sounds/554147/) by Fupicat (CC0), level-adjusted and MP3-encoded for AW09.
+
+CC0 1.0 · https://creativecommons.org/publicdomain/zero/1.0/
+music.main — Fupicat · Hard EDM Drum Loop 140 BPM https://freesound.org/people/Fupicat/sounds/554147/
+wind.low — kyles · 林间长风 https://freesound.org/people/kyles/sounds/454367/
+wind.high — kyles · 瑞士阿尔卑斯山风 https://freesound.org/people/kyles/sounds/454092/
+wing.rush — kyles · 强风中旗布拍打 https://freesound.org/people/kyles/sounds/406380/, kyles · 瑞士阿尔卑斯山风 https://freesound.org/people/kyles/sounds/454092/
+ski.glide — Lydmakeren · 高山双板第一视角 https://freesound.org/people/Lydmakeren/sounds/567839/
+ski.edge — Lydmakeren · 高山双板第一视角 https://freesound.org/people/Lydmakeren/sounds/567839/
+board.carve — Nox_Sound · 单板连续滑行 https://freesound.org/people/Nox_Sound/sounds/667729/
+snow.powder — Lydmakeren · 高山双板第一视角 https://freesound.org/people/Lydmakeren/sounds/567839/, Nox_Sound · 单板滑行 04 https://freesound.org/people/Nox_Sound/sounds/612662/, Nox_Sound · 单板滑行 01 https://freesound.org/people/Nox_Sound/sounds/612665/
+tyre.gravel — KevinDuffy1234 · 山地车碎石路 https://freesound.org/people/KevinDuffy1234/sounds/340204/
+bike.hub — faruku · 自行车后轮 https://freesound.org/people/faruku/sounds/120373/
+moto.engine — kyles · 越野摩托 https://freesound.org/people/kyles/sounds/450034/
+sfx.preload — Nox_Sound · 皮革受力 https://freesound.org/people/Nox_Sound/sounds/559079/, Nox_Sound · 雪地登山靴 https://freesound.org/people/Nox_Sound/sounds/613849/
+sfx.pop — Nox_Sound · 外套掠风 https://freesound.org/people/Nox_Sound/sounds/495390/, Nox_Sound · 雪地登山靴 https://freesound.org/people/Nox_Sound/sounds/613849/, Nox_Sound · 单板连续滑行 https://freesound.org/people/Nox_Sound/sounds/667729/
+sfx.spin.whoosh — kyles · 瑞士阿尔卑斯山风 https://freesound.org/people/kyles/sounds/454092/, Nox_Sound · 甩绳 https://freesound.org/people/Nox_Sound/sounds/473583/, Nox_Sound · 外套掠风 https://freesound.org/people/Nox_Sound/sounds/495390/
+sfx.grab — kyles · 门禁与锁舌 https://freesound.org/people/kyles/sounds/453964/, Nox_Sound · 夹克拍动 https://freesound.org/people/Nox_Sound/sounds/555307/, Nox_Sound · 皮革受力 https://freesound.org/people/Nox_Sound/sounds/559079/
+sfx.land.snow — kyles · 摔跤垫冲击 https://freesound.org/people/kyles/sounds/454221/, Nox_Sound · 雪地登山靴 https://freesound.org/people/Nox_Sound/sounds/613849/, Nox_Sound · 单板连续滑行 https://freesound.org/people/Nox_Sound/sounds/667729/
+sfx.land.dirt — KevinDuffy1234 · 山地车碎石路 https://freesound.org/people/KevinDuffy1234/sounds/340204/, kyles · 自行车落地 https://freesound.org/people/kyles/sounds/453764/, kyles · 摔跤垫冲击 https://freesound.org/people/kyles/sounds/454221/, Nox_Sound · 皮革受力 https://freesound.org/people/Nox_Sound/sounds/559079/
+sfx.stomp — kyles · 门禁与锁舌 https://freesound.org/people/kyles/sounds/453964/, kyles · 摔跤垫冲击 https://freesound.org/people/kyles/sounds/454221/, Nox_Sound · 雪地登山靴 https://freesound.org/people/Nox_Sound/sounds/613849/, kyles · 户外观众欢呼 https://freesound.org/people/kyles/sounds/629852/
+sfx.bail — KevinDuffy1234 · 山地车碎石路 https://freesound.org/people/KevinDuffy1234/sounds/340204/, kyles · 自行车落地 https://freesound.org/people/kyles/sounds/453764/, kyles · 摔跤垫冲击 https://freesound.org/people/kyles/sounds/454221/, Nox_Sound · 单板连续滑行 https://freesound.org/people/Nox_Sound/sounds/667729/
+sfx.scrape — KevinDuffy1234 · 山地车碎石路 https://freesound.org/people/KevinDuffy1234/sounds/340204/, Lydmakeren · 高山双板第一视角 https://freesound.org/people/Lydmakeren/sounds/567839/
+sfx.gate.pass — kyles · 门禁与锁舌 https://freesound.org/people/kyles/sounds/453964/
+sfx.gate.miss — kyles · 摔跤垫冲击 https://freesound.org/people/kyles/sounds/454221/, kyles · 烤箱计时蜂鸣 https://freesound.org/people/kyles/sounds/637745/
+sfx.swap — kyles · 机械开关 https://freesound.org/people/kyles/sounds/453345/, kyles · 门禁与锁舌 https://freesound.org/people/kyles/sounds/453964/, kyles · 摔跤垫冲击 https://freesound.org/people/kyles/sounds/454221/, Nox_Sound · 外套掠风 https://freesound.org/people/Nox_Sound/sounds/495390/
+sfx.wing.deploy — kyles · 强风中旗布拍打 https://freesound.org/people/kyles/sounds/406380/, kyles · 瑞士阿尔卑斯山风 https://freesound.org/people/kyles/sounds/454092/, Nox_Sound · 外套掠风 https://freesound.org/people/Nox_Sound/sounds/495390/, Nox_Sound · 夹克拍动 https://freesound.org/people/Nox_Sound/sounds/555307/
+sfx.start — Sami_Kullström · 微波炉提示音 https://freesound.org/people/Sami_Kullstr%C3%B6m/sounds/388044/, kyles · 门禁与锁舌 https://freesound.org/people/kyles/sounds/453964/, kyles · 户外观众欢呼 https://freesound.org/people/kyles/sounds/629852/
+sfx.finish — kyles · 门禁与锁舌 https://freesound.org/people/kyles/sounds/453964/, kyles · 户外观众欢呼 https://freesound.org/people/kyles/sounds/629852/
+sfx.sprint — faruku · 自行车后轮 https://freesound.org/people/faruku/sounds/120373/, kyles · 瑞士阿尔卑斯山风 https://freesound.org/people/kyles/sounds/454092/

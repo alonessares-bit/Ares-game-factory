@@ -13,10 +13,10 @@ export const goals=['完美落地 1 次','穿过左侧加速门','由右侧高�
 export const titles=['SUMMIT','PINE RUN','SNOWPARK','ICE FALL','BASE CAMP']
 export const section=d=>d<308?0:d<704?1:d<TAKE?2:d<LAND?3:4
 export const outfits={
-  ski:{name:'双板',nameEn:'SKI',action:'蓄力',speed:1,turn:.65,grip:12.7,stop:11.9,air:.44},
-  board:{name:'单板',nameEn:'BOARD',action:'蓄力',speed:.977,turn:.706,grip:8.5,stop:6.7,air:.48},
+  ski:{name:'双板',nameEn:'SKI',action:'跳',speed:1,turn:.65,grip:12.7,stop:11.9,air:.44},
+  board:{name:'单板',nameEn:'BOARD',action:'跳',speed:.977,turn:.706,grip:8.5,stop:6.7,air:.48},
   bike:{name:'越野摩托',nameEn:'MOTO',action:'油门',speed:1.013,turn:.584,grip:8.8,stop:9,air:.33},
-  mtb:{name:'山地自行车',nameEn:'MTB',action:'踩踏',speed:.862,turn:.503,grip:8.05,stop:8.71,air:.223},
+  mtb:{name:'山地自行车',nameEn:'MTB',action:'踩踏',speed:1.034,turn:.503,grip:8.05,stop:8.71,air:.223},
   wing:{name:'翼装',nameEn:'WINGSUIT',action:'俯冲',speed:1.50,turn:.558,grip:7,stop:5,air:.55}
 }
 export const raceGear=['ski','board','bike']
@@ -156,7 +156,20 @@ export function courseFor(config,drop=0){
  c.time=((min(TAKE,c.end)-min(TAKE,c.start)+max(0,c.end-LAND))/config.speed+max(0,min(LAND,c.end)-TAKE)/(config.speed*1.5))
  return c
 }
-export function stampKey(c){return ['a4',c.course,c.course==='glide'?'w':c.sport,c.speed,c.gateWidth,c.course==='dash'?c.target:0].join('-')}
+export function stampKey(c){return ['a6',c.course,c.course==='glide'?'w':c.sport,c.speed,c.gateWidth,c.course==='dash'?c.target:0].join('-')}
 export const branchX=(g,x)=>g.two&&Math.abs(x-g.low)<Math.abs(x-g.high)?g.low:g.x
 export const distanceTime=(start,d,speed)=>((min(d,TAKE)-min(start,TAKE)+max(0,d-LAND))+max(0,min(d,LAND)-TAKE)/1.5)/speed
 export const clockText=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+(Math.max(0,s)%60).toFixed(2).padStart(5,'0')
+
+
+// Grade measured along the selected line, including ramps and banked approaches.
+export function slopeAt(d,x){
+ return Math.atan2(terrain(centre(d-.65)+x,d-.65)-terrain(centre(d+.65)+x,d+.65),1.3)
+}
+export const trailMode=s=>s.free?(s.gear==='mtb'||s.gear==='bike'?2:0):s.team?.[1]==='mtb'?1:0
+export function surfaceAt(s){
+ if(s.wing)return 'air'
+ const trail=trailMode(s)
+ if(trail===2||trail===1&&s.d>=308&&s.d<704)return 'gravel'
+ return Math.abs(s.x)>7.2?'powder':'hardpack'
+}

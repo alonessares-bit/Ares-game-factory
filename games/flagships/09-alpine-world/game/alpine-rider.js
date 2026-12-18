@@ -991,14 +991,14 @@ export function createSkier(T) {
     if(!defer)billow(fill,time,plunge)
   }
   const ease=t=>{const x=clamp(t);return x*x*(3-2*x)}
-  function poseFrame({time=0,speed=0,turn=0,edge=0,preload=0,flight=0,impact=0,trick=0,transfer=0,flutter=0,snow=null,
+  function poseFrame({time=0,speed=0,turn=0,edge=0,preload=0,flight=0,impact=0,trick=0,tuck:poseTuck=0,transfer=0,flutter=0,snow=null,
     sport='ski',throttle=0,dive=0,wing=1,distance=0,pedal=0,unweight=0,change=0,bend=0}={}){
     equip(sport==='mtb'||sport==='board'||sport==='bike'||sport==='wing'?sport:'ski')
     // Air is an envelope over one flight. Zero at both ends avoids a pose pop.
     const air=sin(PI*clamp(flight))*(trick===4?.72:1), carve=abs(edge), q=air*air
     // Feet fold first, hand closes on the edge, then releases for the landing.
-    const hold=ease((flight-.075)/.206)*ease((.825-flight)/.183)
-    const grab=trick===1?hold:0,flip=trick===2?hold:0,cross=trick===3?hold:0
+    const hold=poseTuck*ease(flight/.12)*ease((1-flight)/.1)
+    const grab=hold*(trick===3?.86:.67),flip=trick===2?.59*hold:0,cross=trick===3?.46*hold:0
     const extension=ease((flight-.555)/.194)*ease((1-flight)/.235)
     // 'hit' decays geometrically at 60 Hz. Recover time since touchdown
     // from that state so a replay seek has the same controlled rebound.

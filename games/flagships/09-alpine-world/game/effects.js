@@ -120,10 +120,10 @@ export function spray(scene,rand,low,pixelScale){
   const slopeAt=[0,0]
   const samplesAt=[new Float32Array(20),new Float32Array(20)]
   let frame=0
-  const advance=(dt,skier,edge,impact,air,speed,transfer,cycle=false,trailDust=0)=>{
+  const advance=(dt,skier,edge,impact,air,speed,transfer,cycle=false,trailDust=0,brake=0)=>{
     points.material.uniforms.silt.value+=clamp(dt*17)*((cycle?trailDust:0)-points.material.uniforms.silt.value)
     const leaving=air&&previous!==null
-    const pressure=(abs(edge)*clamp((speed-3)*.067,.38,1.17)+.25*abs(transfer))*(cycle?.32:.93)
+    const pressure=(abs(edge)*clamp((speed-3)*.067,.38,1.17)+.25*abs(transfer))*(cycle?.32:.93)+brake*1.35
     if(!air||leaving){
       if(!leaving)skier.contacts(contacts,edge)
       if(leaving)impact=.88

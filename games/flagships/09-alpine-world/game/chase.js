@@ -4,11 +4,10 @@ import {createForest} from './alpine-forest.js'
 import {createSkier} from './alpine-rider.js'
 import {spray,lens} from './effects.js'
 import {patterns,print} from './venue.js'
-import {centre,terrain,narrows,pilotY,TAKE,LAND,fade,mix,clamp,smooth,gap} from './src/course.js'
+import {centre,terrain,trailMode,narrows,pilotY,TAKE,LAND,fade,mix,clamp,smooth,gap} from './src/course.js'
 import {currentY,airTime,waiting,spread,enter} from './src/rules.js'
-import {cinemaCamera} from './replay.js'
 import {festival} from './festival.js'
-import {squad} from './squad.js'
+import {personalGhost} from './squad.js'
 const {PI,atan2,min,max,sin,cos,exp,abs}=Math
 const col=(hex)=>new T.Color(hex)
 const reduced=matchMedia('(prefers-reduced-motion:reduce)').matches
@@ -79,7 +78,7 @@ export async function createView(canvas){
  const range=world(T,scene,baked),trees=createForest(T,scene,terrain,centre,47,low,narrows)
  const skier=createSkier(T),pivot=new T.Group()
  pivot.add(skier.root);skier.root.position.y=-.86;scene.add(pivot)
- const venue=patterns(scene,low),marks=festival(scene,low),racers=squad(scene,low)
+ const venue=patterns(scene,low),marks=festival(scene,low),ghost=personalGhost(scene,low)
  const streak=signature(scene,low)
  const shadowTex=print(96,96,g=>{
    const c=g.createRadialGradient(48,48,1,48,48,48);c.addColorStop(0,'#fff');c.addColorStop(.43,'#ffffff89');c.addColorStop(1,'#fff0')
@@ -117,7 +116,7 @@ export async function createView(canvas){
  let headBias=0,tailLimit=0,terrainLag=0,shiftLag=0,bodyDrive=0,motionPulse=0
  let directionLag=0, torsoLag=0, travelHeight=0, bankLag=0, gaze=0, lean=0, rollLag=0, shoulder=0
  let rush=0, lensKick=0, lastLens='',motion=!reduced
- let latestShot=null,cx=0,cy=0,camPitch=0,camYaw=0,camZ=0,init=false,time=0,fall=0,priorD=-100,light=1,fog=0,blue=0,lastMode='',lastCut=-9
+ let cx=0,cy=0,camPitch=0,camYaw=0,camZ=0,init=false,time=0,fall=0,priorD=-100,light=1,fog=0,blue=0,lastMode='',lastCut=-9
  const day=col('#849dbe'),ice=col('#9ccbdf'),dark=col('#505e92'),key=col('#ffca83'),cold=col('#afceff'),boreal=col('#83bcff'),sky=col('#b6d4fc'),floor=col('#d9c2ad'),night=col('#655ca7')
  const target=new T.Vector3()
  const stats={calls:0,triangles:0,quality:1,frames:0,renderMs:0,geometry:0,textures:0}
@@ -133,8 +132,7 @@ export async function createView(canvas){
   if(lastMode!==mode){if(menu||mode==='play')snow.clear();lastMode=mode;lastCut=t}
   const cut=fade(t,lastCut,lastCut+.62)
   if(Math.abs(delta)>10||s.tick<2){init=false;lastLens=''}
-  if(mode==='reel'&&latestShot!==perspective.shot){snow.clear();streak(0,{wing:false},pivot);latestShot=perspective.shot}
-  const flight=airTime(s),trick=s.air?.trick||0,wing=s.wing,spin=2*PI*smooth(clamp((flight-.015)/.928)+.033*sin(PI*flight)**2)
+  const flight=airTime(s),trick=s.air?.trick||0,wing=s.wing
   const mtb=s.sport==='mtb',car=mtb||s.sport==='bike',board=s.sport==='board'
   const exit=wing&&!s.c.flyingEnd&&d>LAND-16
   const unfold=!wing?0:menu?1:exit?clamp((LAND-d)/16):s.c.start===TAKE?1:clamp((d-TAKE)/19)
@@ -163,14 +161,14 @@ export async function createView(canvas){
   const mag=abs(edge),throttle=menu?0:s.throttle
   // A changing ski edge leads pelvis rotation. The chest follows, eyes
   // continue looking towards the exit instead of copying the hip bank.
-  const skiRun=!wing&&!car&&!menu&&mode!=='reel'
-  const lagStep=!init||dt>.11||mode==='reel'?1:dt
+  const skiRun=!wing&&!car&&!menu
+  const lagStep=!init||dt>.11?1:dt
   const damping=(v,u,f)=>mix(v,u,1-exp(-lagStep*f))
   bankLag=damping(bankLag,edge,8.2)
   lean=damping(lean,edge,18)
   // The hips take the new edge before the chest. Store the upper-body
   // response separately so switching edges does not snap the head around.
-  const inRun=!wing&&!menu&&mode!=='reel'
+  const inRun=!wing&&!menu
   torsoLag=damping(torsoLag,edge,7.85)
   const loadChange=inRun?clamp(lean-bankLag,-.49,.49):0
   const transfer=inRun?clamp(.42*s.force+.85*loadChange+.31*(edge-torsoLag),-.72,.72):s.force
@@ -188,58 +186,38 @@ export async function createView(canvas){
   motionPulse=damping(motionPulse,abs(s.force)*.56+abs(edge)*.44,8.8)
   const intoAir=s.c.end>TAKE&&!exit&&(s.d<TAKE+11&&s.c.start<TAKE)
   const coil=intoAir?.48*fade(s.d,TAKE-7,TAKE)*(1-fade(s.d,TAKE+3,TAKE+11)):0
-  const hit=menu?0:s.hit,preload=menu?.04:s.air?(mtb?.48:trick===4?.51:.78)*(1-smooth(flight*6.3)):max(smooth((10-waiting(s))/9)*(mtb?.49:s.free?.53:.78),s.charge*.79,coil)
+  const hit=menu?0:s.hit,preload=menu?.04:s.bail?.95:s.braking?.61*s.braking:s.air?(mtb?.48:trick===4?.51:.78)*(1-smooth(flight*6.3)):max(smooth((10-waiting(s))/9)*.24,car?0:throttle*.62,coil)
   const rz=cos(yaw),rx=sin(yaw)
   const pitchAt=q=>atan2(terrain(x-rx*.49,q+rz*.49)-terrain(x+rx*.49,q-rz*.49),.98)
   const flat=groundD=>atan2(terrain(lipX-rx*.49,groundD+rz*.49)-terrain(lipX+rx*.49,groundD-rz*.49),.98)
   const natural=wing?mix(flat(exit?LAND+.55:TAKE-.62),atan2(pilotY(d+.6)-pilotY(d-.6),1.2),glide):pitchAt(d)
   const cant=wing?0:atan2((terrain(x+rz*.47,d+rx*.47)-terrain(x-rz*.47,d-rx*.47))*cos(natural),.94)
   let pitch=natural,roll=cant,rot=0
-  if(wing){pitch=natural+glide*(-.164*throttle+.037*sin(t*1.48));roll=glide*(-edge*.78+.052*sin(t*2.4))}
+  if(wing){pitch=natural+glide*(-.164*throttle+.037*sin(t*1.48));roll=glide*(-edge*.78+.052*sin(t*2.4))
+   if(s.aero){
+     const u=clamp((s.tick-s.aero.at)/42)
+     if(s.aero.move==='桶滚')roll+=2*PI*smooth(u)
+     else if(s.aero.move==='翻身')pitch+=2*PI*smooth(u)
+     else pitch+=.29*sin(PI*u)
+   }
+  }
   else if(s.air){
    roll=cant*(1-lift)
-   // Square the base to the landing slope as the board comes down.
-   // Match the lip and the actual run-out. Air attitude follows the
-   // tangent of the jump; gravity rotates the tips down before touchdown.
-   const endD=s.air.start+s.air.length,fallLine=terrain(centre(endD)+s.x,endD)-s.air.from
-   const tangent=atan2(fallLine+4*s.air.rise*(1.-2.*flight),s.air.length)
-   const pathPitch=clamp(.58*tangent+.088,-.32,.27)
-   const approach=mix(pitchAt(s.air.start-.43),pathPitch,smooth(flight*5.85))
-   pitch=mix(approach,pitchAt(s.air.start+s.air.length),smooth((flight-.64)/.315))+.047*lift
-   if(mtb){
-     const whip=trick===3
-     pitch+=lift*(whip?.042:.115)-.072*lift*flight
-     rot=s.air.sign*(whip?.32:.087)*lift*lift*(1-.38*flight)
-     roll+=s.air.sign*(whip?.147:.031)*lift
-   }else if(trick===4){
-    // Coasting off a lip: extend, absorb, follow the landing slope.
-    pitch-=.05*lift+.077*lift*flight
-    rot=-.106*lift*s.air.sign
-    roll+=.047*lift*s.air.sign
-   }else if(trick===2){
-    pitch+=spin;rot=s.air.sign*lift*(board?.75:.37);roll+=.078*lift*sin(PI*2*flight)
-   }else if(s.free&&!car){
-    const tweak=trick===3
-    rot=lift*(board?(tweak?-1.113:1.25):s.air.sign*(tweak?-.44:.54))
-    roll+=s.air.sign*lift*(board?(tweak?-.25:.17):.22)
-    pitch+=.043*lift
-   }
-   else if(trick===1){
-    // Set the board across the hill through the grab, release and spot
-    // the landing. Carry angular momentum into the second half of the 360.
-    const grabAngle=s.air.sign<0?.692:.308
-    const turn=board?2*PI*(grabAngle*smooth(flight/.521)+(1-grabAngle)*smooth((flight-.384)/.565)):spin
-    rot=s.air.sign*turn*(car?0:1)+(car?lift*.69:0)
-    roll+=s.air.sign*lift*((board?.282:.636)+.22*sin(flight*2*PI))
-   }
-   else {rot=-1.24*lift;roll-=.68*lift;pitch+=.36*lift}
+   pitch=s.air.pitch+s.air.flip
+   rot=s.air.spin
+   roll+=s.air.roll
+  }else if(s.bail){
+   const fallen=smooth(s.bail/.56)
+   roll+=1.44*fallen
+   rot=.57*fallen
+   pitch-=.39*fallen
   }
   pivot.rotation.set(pitch,yaw+rot,roll,'YXZ')
   const fit=(u,v)=>{
    const p=temp.set(u,0,v).applyQuaternion(pivot.quaternion)
    return clamp((terrain(x+p.x,d-p.z)-ground-p.y)*cos(natural),-.129,.129)
   }
-  pivot.position.set(x,y,-d).add(temp.copy(up).applyQuaternion(pivot.quaternion).lerp(up,wing?glide:smooth(lift*2.3)))
+  pivot.position.set(x,y,-d).add(temp.copy(up).applyQuaternion(pivot.quaternion).lerp(up,wing?glide:s.bail?smooth(s.bail/.56)*.5:smooth(lift*2.3)))
   const joining=exit&&(targetGear==='mtb'||targetGear==='bike')&&unfold<1
   if(joining){
     // A solid motorcycle runs up the snow ramp from below the flyer. It
@@ -253,7 +231,7 @@ export async function createView(canvas){
     rendezvous.rotation.setFromEuler(wheelPose.set(angle,yaw,bank,'YXZ')).premultiply(inverse)
     rendezvous.blend=fade(unfold,.025,.21)
   }
-  skier.pose({sport:s.sport,gear:targetGear,unfold,exit,approach:joining?rendezvous:null,distance:d,time:t,pedal:s.pedal,speed:menu?car?1:4:s.speed,turn:-yaw*1.41,edge:drive,preload,flight,impact:hit,trick,transfer:.51*transfer+.49*shiftLag,change:reversal,unweight:bodyDrive*(1-lift),bend:terrainLag,flutter:menu?0:f,snow:wing||s.air?null:fit,wing:menu?1:spread(s),throttle,dive:throttle})
+  skier.pose({sport:s.sport,gear:targetGear,unfold,exit,approach:joining?rendezvous:null,distance:d,time:t,pedal:s.pedal,speed:menu?car?1:4:s.speed,turn:-yaw*1.41,edge:drive,preload,flight,impact:hit,trick,tuck:s.air?.tuck,transfer:.51*transfer+.49*shiftLag,change:reversal,unweight:bodyDrive*(1-lift),bend:terrainLag,flutter:menu?0:f,snow:wing||s.air?null:fit,wing:menu?1:spread(s),throttle,dive:throttle})
   shadow.position.set(x,ground+.039,-d)
   shadow.rotation.set(natural,yaw,cant,'YXZ');shadow.rotateX(-PI/2)
   shadow.visible=!wing||joining;shadow.material.opacity=joining?.54:.72/(1+abs(y-ground));shadow.scale.x=board?1.23:1
@@ -262,13 +240,10 @@ export async function createView(canvas){
    shadow.position.set(bx,terrain(bx,q)+.043,-q)
    shadow.rotation.set(wheelPose.x,yaw,wheelPose.z,'YXZ');shadow.rotateX(-PI/2)
   }
-  const thaw=mtb&&s.cfg.sport==='mtb'&&abs(s.x)<6.7&&((d>135&&d<198)||(d>236&&d<385)||(d>565&&d<623)||(d>659&&d<711))
-  snow(menu||finish?.12:dt,skier,edge,hit+s.shudder*.44,menu||finish||s.air||wing,s.speed,s.force,mtb,thaw?.86:0)
+  snow(menu||finish?.12:dt,skier,edge,hit+s.shudder*.44,menu||finish||s.air||wing,s.speed,s.force,car,s.surface==='gravel'?.98:0,s.braking|| (s.surface==='powder'?.32:0))
   if(!menu)streak(dt,s,pivot);else streak(dt,{wing:false},pivot)
   camera.clearViewOffset()
-  if(mode==='reel'){
-   cinemaCamera({camera,x,y,d,s,portrait,cut:perspective,look:target,reduced});init=false
-  }else if(menu){
+  if(menu){
    const arc=wing?.098+.14*sin(t*.19):(board?-.96:car?-1.07:-.72)+.19*sin(t*.19)
    const radius=portrait?(car?3.95:wing?3.74:board?3.72:3.6):(car?3.15:wing?2.93:board?2.76:2.77)
    const ox=x+radius*sin(arc),oz=-d+radius*cos(arc)
@@ -347,7 +322,7 @@ export async function createView(canvas){
    rollLag=damping(rollLag,-as*(wing?.133:mtb?.059:.067)*(1.-.83*lift)+toss*lift*.021-.009*transfer,8.71)
    const rattle=sway*(s.landing*.003*sin(t*44)-.017*lensKick+s.shudder*.016*cos(t*55))
    camera.rotation.set(-camPitch+rattle,camYaw,sway*rollLag+rattle,'YXZ')
-   gaze=damping(gaze,clamp(s.speed*.116,.2,6.2)+glide*5.2+sway*(lift*1.29+abs(transfer)*.83+press*.95+throttle*.77+(mtb?5.94:4.73)*rush),7.94)
+   gaze=damping(gaze,clamp(s.speed*.116,.2,6.2)+glide*5.2+sway*(lift*1.29+abs(transfer)*.83+press*.95+throttle*5.2+(mtb?5.94:4.73)*rush),7.94)
    camera.fov=(portrait?71.7:53.2)+gaze+1.1*lensKick-approach*(mtb?2.4:3.35)*tight*(1.-lift)
    init=true
   }
@@ -357,7 +332,7 @@ export async function createView(canvas){
   sun.color.copy(key).lerp(cold,blue);sun.intensity=(5.74-2.99*blue)*light
   head.color.copy(sky).lerp(boreal,blue);head.groundColor.copy(floor).lerp(night,blue)
   head.intensity=(.303+.075*light)*(1-.26*blue)
-  const airKey=lift*blue*(mode==='reel'?1.53:.74)
+  const airKey=lift*blue*.74
   kicker.intensity=(menu?1.27:.754)+.531*blue+airKey
   kicker.color.copy(cold).lerp(key,menu?.5:.28+.32*blue)
   sun.position.set(x-24.8,y+11.7,-d-61.8);sun.target.position.set(x,y,-d-8)
@@ -365,7 +340,7 @@ export async function createView(canvas){
   fog=gap(d)
   scene.fog.color.copy(day).lerp(ice,fog).lerp(dark,blue);scene.fog.density=(low?.00584:.00365)-fog*.0019
   scene.environmentIntensity=.437-.249*blue
-  range.update(d,t,camera,blue,s.free&&s.cfg.sport==='mtb');trees.update(d);venue.update(menu?{...s,d}:s,t);marks.update(d,t,s,blue);racers.update(s,t,menu||mode==='reel'&&['carve','spin','wing','land'].includes(perspective.shot.view))
+  range.update(d,t,camera,blue,trailMode(s),s.c.jumps[s.lip]);trees.update(d);venue.update(menu?{...s,d}:s,t);marks.update(d,t,s,blue);ghost.update(s,t,menu)
   renderer.info.autoReset=false;renderer.info.reset()
   const open=wing?.0167:mtb?.0214:car?.0182:board?.0124:.0103
   const shutter=gliding?(.0009+open*clamp(rush,0,1.12)+.0028*motionPulse+.0013*s.landing)*(1-(mtb?.39:.58)*lift)*(1-.52*(1-fade(d,17,38))):0
@@ -385,7 +360,7 @@ export async function createView(canvas){
  }
  function dispose(){
    if(!alive)return
-   alive=false;lastPose=null;ro.disconnect();fx?.dispose();skier.dispose();trees.dispose();range.dispose();venue.dispose();marks.dispose();racers.dispose()
+   alive=false;lastPose=null;ro.disconnect();fx?.dispose();skier.dispose();trees.dispose();range.dispose();venue.dispose();marks.dispose();ghost.dispose()
    const used=new Set([scene.environment,sun.shadow])
    scene.traverse(o=>{
      if(o.isInstancedMesh)used.add(o)

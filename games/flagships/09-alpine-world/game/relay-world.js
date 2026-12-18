@@ -5,7 +5,7 @@ import {short} from './src/tour.js'
 // Reuse a single travelling pool. Both transfer points are far enough apart
 // that the two gates can never be visible at once. Do not add per-frame textures.
 export function relayWorld(scene,low,print){
- const styles={ski:['ALPINE','#f6ff65'],board:['BOARD','#57eeff'],bike:['MOTO','#ff9555']}
+ const styles={mtb:['MTB','#ffaf56'],ski:['ALPINE','#f6ff65'],board:['BOARD','#57eeff'],bike:['MOTO','#ff9555']}
  const root=new T.Group(),cube=new T.BoxGeometry(),signGeo=new T.PlaneGeometry(19.4,1.87)
  const dark=new T.MeshStandardMaterial({color:0x142639,roughness:.52,metalness:.53})
  const bright=new T.MeshBasicMaterial({color:0xffffe4,toneMapped:false})

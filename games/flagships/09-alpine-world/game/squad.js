@@ -1,43 +1,12 @@
 import * as T from './three.module.min.js'
 import {centre,terrain,TAKE,LAND,pilotY,clamp,fade,smooth,mix} from './src/course.js'
 const {sin,cos,abs,min,max,PI,atan2,sqrt}=Math, TAU=2*PI
-const pacing=[1.012,.977,1.025,.945,.953,.928]
-const grid=[-.16,.12,-.67,-.43,-1.14,-1.27]
-const sides=[-1,1,1,-1,-1,1]
-function lane(i,d,start){
-  const side=sides[i],u=d-start
-  const wave=1.35*sin(.064*d+side*.94+.37*i)+.47*sin(.108*d+.73*i)
-  return side*(1.47+2.87*(i>>1)+1.01*fade(u,10,61))+wave*fade(u,0,36)
-}
-export function competitor(s,i){
-  // The start offsets are metres, independent of the course speed. Drive
-  // rank, the start grid and the visible race from this one clock.
-  const speed=s.cfg.speed,start=s.c.start
-  const time=s.t*pacing[i]+grid[i]/speed+.043*fade(s.t,.1,4)*sin(.88*s.t+i*2.14)
-  const take=(TAKE-start)/speed,land=take+(LAND-TAKE)/(speed*1.5)
-  const d=min(s.c.end+11,time<take?start+time*speed:time<land?TAKE+(time-take)*speed*1.5:LAND+(time-land)*speed)
-  return {x:lane(i,d,start),d}
-}
-export function place(s){
-  let r=1
-  for(let i=0;i<6;i++)if(competitor(s,i).d>s.d+.25)r++
-  return r
-}
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),up=V(0,1,0)
 const Q=(x=0,y=0,z=0,order='YXZ')=>new T.Quaternion().setFromEuler(new T.Euler(x,y,z,order))
 const at=(p,q,x,y,z)=>V(x,y,z).applyQuaternion(q).add(p)
 const carbon=0x21334b,sole=0x172438,steel=0x9eb4bf,cream=0xfff3df,ice=0x74ddfa,orange=0xff5929,acid=0xe5fb4a
-// Jacket, shadow panel, trousers, backpack, safety stripe. Dark cloth is
-// never multiplied by the jacket colour, even when two bibs share a batch.
-const uniforms=[
-  [0x3096ac,0x286581,0x3f5978,0x284665,0xe3d96b],
-  [0xe19a31,0xb96328,0x35537a,0x24394b,0x50dce9],
-  [0x8fa75b,0x5b773d,0x384c71,0x293a55,0xff6736],
-  [0xa88afa,0x6346ac,0x3c5376,0x273f65,0x55efdb],
-  [0xff4b6b,0xc02b51,0x435c7c,0x25374e,0x75def3],
-  [0x4ddbb1,0x09847f,0x355a67,0x283e53,0xffb633],
-  [0x82f9ff,0x42c8e1,0x3e95bc,0x337aae,0xf0ffff]
-]
+// Only the translucent personal best is rendered.
+const uniform=[0x82f9ff,0x42c8e1,0x3e95bc,0x337aae,0xf0ffff]
 const shell='0',seam='1',pants='2',pack='3',stripe='4'
 const colorCache=new Map()
 function rgb(c){
@@ -91,14 +60,11 @@ function part(draw){
   draw({loft,oval,box,quad,rod,vert,indices})
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(indices);g.computeVertexNormals()
-  const colors=uniforms.map((u,id)=>{
-    const data=new Float32Array(pos.length)
-    for(let j=0;j<swatches.length;j++){
-      const key=swatches[j],c=rgb(typeof key==='string'?u[Number(key)]:key),k=shade[j]
-      data[3*j]=c.r*k;data[3*j+1]=c.g*k;data[3*j+2]=c.b*k
-    }
-    return data
-  })
+  const colors=new Float32Array(pos.length)
+  for(let j=0;j<swatches.length;j++){
+    const key=swatches[j],c=rgb(typeof key==='string'?uniform[Number(key)]:key),k=shade[j]
+    colors[3*j]=c.r*k;colors[3*j+1]=c.g*k;colors[3*j+2]=c.b*k
+  }
   const out={p:g.attributes.position.array,n:g.attributes.normal.array,idx:g.index.array,colors}
   g.dispose();return out
 }
@@ -192,8 +158,7 @@ function patterns(near){
     })
   }
   const ski=plank(false),board=plank(true)
-  const bibs=Array.from({length:7},(_,i)=>part(({quad})=>{
-    // Race numbers 01–06, with 07 reserved for the local personal best.
+  const bib=part(({quad})=>{
     const codes=[63,6,91,79,102,109,125,7]
     function glyph(n,x){
       for(let j=0;j<7;j++)if(codes[n]&(1<<j)){
@@ -203,8 +168,8 @@ function patterns(near){
         quad([u-dx/2,v-dy/2,.248],[u+dx/2,v-dy/2,.248],[u+dx/2,v+dy/2,.248],[u-dx/2,v+dy/2,.248],cream)
       }
     }
-    glyph(0,-.044);glyph(i+1,.044)
-  }))
+    glyph(0,-.044);glyph(7,.044)
+  })
   // Compact enduro outline for the personal-best replay.
   const bike=part(({box,rod,oval})=>{
     box(0,.835,.062,.251,.123,.884,carbon)
@@ -214,7 +179,7 @@ function patterns(near){
     rod([0,.816,-.981],[0,.752,-.452],.072,shell)
     box(0,.976,-.536,.235,.23,.092,cream)
     box(0,.963,.841,.18,.041,.099,stripe)
-    for(const s of sides.slice(0,2)){
+    for(const s of [-1,1]){
       rod([.085*s,.365,-.73],[s*.085,1.06,-.441],.03,steel)
       rod([.075*s,.35,.71],[s*.132,.489,.143],.033,pack)
       rod([s*.132,.489,.143],[s*.145,.846,.286],.023,steel)
@@ -235,25 +200,19 @@ function patterns(near){
     }
     rod([-.071,0,0],[.071,0,0],.043,carbon)
   })
-  return {torso,seat,helmet,thigh,shin,sleeve,fore,foot,pole,ski,board,bibs,bike,wheel}
+  return {torso,seat,helmet,thigh,shin,sleeve,fore,foot,pole,ski,board,bib,bike,wheel}
 }
-// A single dynamic indexed buffer carries all six racers, independent of the
-// mix of skis, snowboards and wings. The PB has a separate translucent pass.
+// One translucent pass for the personal best.
 function batch(scene,name,mat,capacity){
   const g=new T.BufferGeometry(),size=capacity*3
   const attr=(a,n)=>new T.BufferAttribute(a,n).setUsage(T.DynamicDrawUsage)
   const P=attr(new Float32Array(size),3),N=attr(new Float32Array(size),3),C=attr(new Float32Array(size),3)
-  const I=attr(new Uint16Array(size*2),1),A=mat.isMeshStandardMaterial?attr(new Float32Array(capacity),1):null
-  if(A)g.setAttribute('presence',A)
+  const I=attr(new Uint16Array(size*2),1)
   g.setAttribute('position',P);g.setAttribute('normal',N);g.setAttribute('color',C);g.setIndex(I)
   const mesh=new T.Mesh(g,mat);mesh.name=name;mesh.frustumCulled=false;scene.add(mesh)
-  let n=0,j=0,bib=0,startActor=0,opacity=1
+  let n=0,j=0
   const m=new T.Matrix4(),one=V(1,1,1),q=new T.Quaternion(),p=V()
-  function reset(){n=0;j=0;startActor=0}
-  function use(id,value=1){
-    if(A)A.array.fill(opacity,startActor,n)
-    bib=id;opacity=value;startActor=n
-  }
+  function reset(){n=0;j=0}
   function put(part,origin,rotation,scale=1){
     const {p:src,n:norm,idx,colors}=part
     m.compose(origin,rotation,one)
@@ -269,7 +228,7 @@ function batch(scene,name,mat,capacity){
       b[k+2]=e[2]*X+e[6]*Y+e[10]*Z
       n++
     }
-    C.array.set(colors[bib],start*3)
+    C.array.set(colors,start*3)
     for(let i=0;i<idx.length;i++)data[j++]=start+idx[i]
   }
   function link(part,a,b,length,yaw=0){
@@ -281,7 +240,7 @@ function batch(scene,name,mat,capacity){
   }
   function fabric(a,b,c,d,shade){
     const normal=V().crossVectors(b.clone().sub(a),d.clone().sub(a)).normalize()
-    const t=rgb(typeof shade==='string'?uniforms[bib][Number(shade)]:shade)
+    const t=rgb(typeof shade==='string'?uniform[Number(shade)]:shade)
     const start=n
     for(const p of [a,b,c,d]){
       P.setXYZ(n,p.x,p.y,p.z);N.setXYZ(n,normal.x,normal.y,normal.z);C.setXYZ(n,t.r,t.g,t.b);n++
@@ -292,72 +251,12 @@ function batch(scene,name,mat,capacity){
     mesh.visible=!!j
     g.setDrawRange(0,j)
     if(!j)return
-    if(A){A.array.fill(opacity,startActor,n);A.clearUpdateRanges();A.addUpdateRange(0,n);A.needsUpdate=true}
     for(const a of [P,N,C,I]){
       a.clearUpdateRanges();a.addUpdateRange(0,a===I?j:3*n);a.needsUpdate=true
     }
   }
   function dispose(){mesh.removeFromParent();g.dispose();mat.dispose()}
-  return {mesh,reset,use,put,link,fabric,finish,dispose}
-}
-// Terrain-conforming contact shadows and short edge wakes share a single
-// translucent pass. The outside ski carries most of the displaced powder.
-function contacts(scene,low){
-  const g=new T.BufferGeometry(),pos=new T.BufferAttribute(new Float32Array(4800),3),col=new T.BufferAttribute(new Float32Array(6400),4)
-  g.setAttribute('position',pos);g.setAttribute('color',col)
-  const mat=new T.MeshBasicMaterial({transparent:true,vertexColors:true,depthWrite:false,side:T.DoubleSide})
-  mat.forceSinglePass=true
-  const mesh=new T.Mesh(g,mat);mesh.name='Rivals · contact and wake';mesh.frustumCulled=false;scene.add(mesh)
-  let n=0
-  const shadow=rgb(0x153461),powder=rgb(0xf1faff)
-  function vert(x,y,z,c,a){pos.setXYZ(n,x,y,z);col.setXYZW(n++,c.r,c.g,c.b,a)}
-  function reset(){n=0}
-  function cast(x,d,yaw,lift,edge,ski,t,i,near,visibility){
-    const c=cos(yaw),s=sin(yaw),alpha=.61*visibility/(1+lift*.86)
-    const m=low?7:10
-    const dot=(u,v,k)=>{
-      const px=x+u*c+v*s,pd=d+u*s-v*c
-      vert(px,terrain(px,pd)+.031,-pd,shadow,alpha*k)
-    }
-    for(let j=0;j<m;j++){
-      dot(.19*edge,.045,1)
-      for(const k of [j,j+1])dot(.61*sin(k*TAU/m)+.13*edge,1.34*cos(k*TAU/m)+.045,0)
-    }
-    if(near){
-      const px=.71+.21*edge,tail=.45,shadowAlpha=.63*visibility/(1+1.08*lift)
-      const project=(u,v,k)=>{
-        const X=x+u,Z=d-v
-        vert(X,terrain(X,Z)+.037,-Z,shadow,k*shadowAlpha)
-      }
-      // A short, tapered cast shadow follows the same snow crossfall as the
-      // athlete, without a second full-body render in the sun shadow map.
-      for(let j=0;j<8;j++){
-        project(px,tail,1)
-        for(const k of [j,j+1]){
-          const a=k*TAU/8,dx=.81*cos(a),dz=.325*sin(a)
-          project(px+dx-dz*.42,tail+dx*.49+dz,.09)
-        }
-      }
-    }
-    if(!near||lift>.118||abs(edge)<.12)return
-    const dir=edge>0?-1:1
-    for(let j=0;j<(low?4:8);j++){
-      const u=(t*3.39+.186*i+j*.618)%1
-      const a=(ski?.215:.073)+.32*u+.167*sin(j*2+i)*u,l=.43+1.64*u
-      const px=x+dir*a*c+l*s,pd=d+dir*a*s-l*c
-      const y=terrain(px,pd)+.039+u*(1-u)*.69*abs(edge)
-      const r=.043+.153*u,opacity=(1-u)*abs(edge)*.68*visibility
-      for(let k=0;k<4;k++){
-        vert(px,y,-pd,powder,opacity)
-        for(const b of [k,k+1])vert(px+cos(b*PI*.5)*r,y+sin(b*PI*.5)*r*1.38,-pd+.14*cos(b*PI*.5),powder,0)
-      }
-    }
-  }
-  function finish(){
-    g.setDrawRange(0,n);mesh.visible=n>0
-    if(n){pos.needsUpdate=true;col.needsUpdate=true}
-  }
-  return {reset,cast,finish,dispose(){mesh.removeFromParent();g.dispose();mat.dispose()}}
+  return {mesh,reset,put,link,fabric,finish,dispose}
 }
 function bend(lo,hi,a,b,pole){
   const v=hi.clone().sub(lo),len=clamp(v.length(),.033,a+b-.001)
@@ -372,41 +271,19 @@ function floorAngle(x,d,yaw){
   const roll=atan2((terrain(x+dz,d+dx)-terrain(x-dz,d-dx))*cos(pitch),1.08)
   return [pitch,roll]
 }
-function jumpAt(s,i,d,x,speed){
-  let flight=0,lift=0,preload=0,impact=0,trick=0
-  for(const at of s.c.jumps){
-    const delta=d-at
-    if(delta< -11)break
-    const rise=(at===895?x>2.2?4.86:x<0?1.93:3.13:3.08)+.44+.43*sin(i*.87+at)
-    const len=min(clamp(speed*sqrt(8*rise/11.2),16,58),min(at<TAKE?TAKE:Infinity,s.c.end)-at-5)
-    if(delta>len+7)continue
-    if(delta<0){preload=fade(delta,-10,0);break}
-    if(delta>=len){impact=1-fade(delta,len,len+6.6);break}
-    flight=delta/len
-    trick=(Math.round(at/7)+i)%3+1
-    const u=i===6?x:lane(i,at,s.c.start),v=i===6?x:lane(i,at+len,s.c.start)
-    const a=terrain(centre(at)+u,at),b=terrain(centre(at+len)+v,at+len)
-    lift=max(0,mix(a,b,flight)+4*rise*flight*(1-flight)-terrain(centre(d)+x,d))
-    preload=1-fade(flight,0,.14)
-    break
-  }
-  return {flight,lift,preload,impact,trick}
-}
 function drawRider(batch,kit,p){
   const {x,d,y,yaw,edge,sport,flight,impact,preload,trick,time:t,i}=p
-  const wing=sport==='wing',board=sport==='board',bike=sport==='bike'
+  const wing=sport==='wing',board=sport==='board',bike=sport==='bike'||sport==='mtb'
   const air=sin(PI*flight),load=max(impact,preload),press=abs(edge)*(1-air),cut=edge*(1-air)
   const side=i%2===0?-1:1
   let pitch,roll
   if(wing){pitch=atan2(pilotY(d+.62)-pilotY(d-.62),1.24);roll=-edge*.62}
   else [pitch,roll]=floorAngle(x,d,yaw)
-  const spin=trick===1?TAU*smooth(flight)*side:0,flip=trick===2?TAU*smooth(flight):0
-  const q=Q(pitch*(1-air)+flip,yaw+spin+(trick===3?air*side*.82:0),roll*(1-air)-air*side*.32)
+  const q=Q(pitch*(1-air)+p.flip,yaw+p.spin,roll*(1-air)+p.roll)
   const base=V(x,y,-d)
   if(flight>0||wing)base.addScaledVector(V(0,.86,0).sub(V(0,.86,0).applyQuaternion(q)),wing?1:smooth(air*2.3))
   const W=v=>v.applyQuaternion(q).add(base)
   const R=a=>q.clone().multiply(a)
-  batch.use(i,p.presence)
   const filling=wing?fade(d,TAKE-1,TAKE+14)*(1-fade(d,LAND-12,LAND)):0
   const pulse=.014*sin(t*5.26+i*1.42)
   const hip=wing?V(0,.86,.173):bike?V(.09*cut,1.073+.073*air-.063*load,.084+.051*air):
@@ -417,7 +294,7 @@ function drawRider(batch,kit,p){
       -(board?.4:.578)*cut-air*side*.19,'ZXY')
   const hips=wing?Q(-1.53):Q(-.111,board?-1.381:0,-cut*.211,'ZXY')
   const own=hip.clone(),bodyQ=R(torso),root=W(own)
-  batch.put(kit.seat,root,R(hips));batch.put(kit.torso,root,bodyQ);batch.put(kit.bibs[i],root,bodyQ)
+  batch.put(kit.seat,root,R(hips));batch.put(kit.torso,root,bodyQ);batch.put(kit.bib,root,bodyQ)
   const neck=at(hip,torso,0,.631,-.05)
   const look=wing?Q(1.12,-.23*edge,.064*edge):Q((board?.272:.399)+.15*load+.17*air,board?.946-.24*cut:-.167*edge,.214*cut)
   batch.put(kit.helmet,W(neck),bodyQ.clone().multiply(look))
@@ -505,18 +382,7 @@ function drawRider(batch,kit,p){
   }
   if(wing)batch.fabric(lines[0][0],lines[1][0],lines[1][1],lines[0][1],seam)
 }
-function racePose(s,i,time,front,offset,d){
-  const wing=d>=TAKE&&d<LAND,x=centre(d)+offset,speed=s.cfg.speed*pacing[i]
-  const path=q=>centre(q)+lane(i,q,s.c.start)
-  const yaw=-atan2(path(d+.83)-path(d-.83),1.66)
-  const curvature=(path(d+2.5)+path(d-2.5)-2*path(d))/6.25
-  const edge=clamp(curvature*speed*speed*.167+.113*sin(i*.82+d*.092),-.965,.965)
-  const move=wing?{flight:0,impact:0,preload:0,trick:0,lift:0}:jumpAt(s,i,d,offset,speed)
-  if(!wing&&d>=LAND&&d<LAND+5)move.impact=1-fade(d,LAND,LAND+5)
-  const y=wing?pilotY(d)+1.27*sin(i+d*.038)*fade(d,TAKE,TAKE+9)*(1-fade(d,LAND-17,LAND)):terrain(x,d)+move.lift
-  return {x,d,y,yaw,edge,sport:wing?'wing':i===1||i===4?'board':'ski',time,i,...move}
-}
-const sports=['ski','board','bike','wing']
+const sports=['ski','board','bike','wing','mtb']
 function personalBest(s,time){
   if(!s.prevTrack?.length||s.tick<6)return null
   const u=s.tick/6-1,j=Math.floor(u)
@@ -527,42 +393,20 @@ function personalBest(s,time){
   const front=d-s.d,dist=Math.hypot(front*.66,s.x-offset)
   if(front<-.67||front>110||dist<1.19)return null
   const x=centre(d)+offset,wing=d>=TAKE&&d<LAND
-  const extended=a.length>=9&&b.length>=9
-  const delta=max(.04,(b[0]-a[0])*.1),rate=(b[1]-a[1])*.01/delta
-  const move=wing?{flight:0,impact:0,preload:0,trick:0,lift:0}:jumpAt(s,6,d,offset,clamp(delta*10,10,44))
-  const gear=extended?sports[(f<.5?a:b)[4]]:s.cfg.sport
-  let sport=wing?'wing':gear==='wing'?s.cfg.sport:gear
-  if(!sports.includes(sport))sport='ski'
-  const y=extended?mix(a[3],b[3],f)*.01:wing?pilotY(d)-mix(a[2],b[2],f)*.01:terrain(x,d)+move.lift
-  const yaw=extended?mix(a[7],b[7],f)*.001:-atan2(centre(d+.5)-centre(d-.5)+rate,1)
-  const edge=extended?mix(a[6],b[6],f)*.001:clamp(rate*2.45,-1,1)
-  if(extended){
-    const aF=a[5]*.001,bF=b[5]*.001
-    move.flight=clamp(mix(aF,aF>.5&&bF===0?1:bF,f))
-    move.trick=a[8]||b[8]||0
-    move.lift=wing?0:max(0,y-terrain(x,d))
+  const gear=sports[(f<.5?a:b)[4]]
+  const sport=wing?'wing':gear==='wing'?s.cfg.sport:gear
+  const y=mix(a[3],b[3],f)*.01,yaw=mix(a[7],b[7],f)*.001,edge=mix(a[6],b[6],f)*.001
+  const aF=a[5]*.001,bF=b[5]*.001
+  const angle=k=>{
+    const from=a[k]*.001,delta=(b[k]-a[k])*.001
+    return from+(delta-TAU*Math.round(delta/TAU))*f
   }
+  const move={flight:clamp(mix(aF,aF>.5&&bF===0?1:bF,f)),impact:0,preload:0,
+    trick:a[8]||b[8]||0,lift:wing?0:max(0,y-terrain(x,d)),spin:angle(9),flip:angle(10),roll:angle(11)}
   return {x,d,y,yaw,edge,sport,time,i:6,opacity:fade(dist,1.19,2.7)*(1-fade(front,79,110)),...move}
 }
-export function squad(scene,low=false){
+export function personalGhost(scene,low=false){
   const near=patterns(true),far=patterns(false)
-  const silk=new T.MeshStandardMaterial({vertexColors:true,roughness:.85,metalness:.012,side:T.DoubleSide,transparent:true,depthWrite:true})
-  silk.forceSinglePass=true
-  silk.onBeforeCompile=shader=>{
-    // Cross-fade trailing rivals without a stipple pattern across bright snow.
-    shader.vertexShader='attribute float presence; varying float fieldAlpha;\n'+shader.vertexShader.replace(
-      '#include <project_vertex>',`#include <project_vertex>
-        fieldAlpha=presence*smoothstep(1.42,2.48,-mvPosition.z);`)
-    shader.fragmentShader='varying float fieldAlpha;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>',
-      `#include <clipping_planes_fragment>
-       if(fieldAlpha<.006)discard;`)
-    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-      diffuseColor.a*=fieldAlpha;
-      float edgeLight=1.-max(0.,dot(normal,normalize(vViewPosition)));
-      outgoingLight+=vec3(.009,.017,.032)*(.71-.42*normal.y);
-      outgoingLight+=vec3(.052,.083,.129)*edgeLight*edgeLight*(.36+.39*max(0.,normal.y));
-      #include <opaque_fragment>`)
-  }
   const spirit=new T.ShaderMaterial({
     vertexColors:true,transparent:true,side:T.DoubleSide,depthWrite:false,
     uniforms:{fadeIn:{value:1}},
@@ -581,78 +425,20 @@ export function squad(scene,low=false){
       }`
   })
   spirit.forceSinglePass=true
-  const racers=batch(scene,'Rivals · ALPINE field',silk,low?8200:15000)
   const ghost=batch(scene,'Personal best · trace',spirit,3500)
-  const snow=contacts(scene,low),decision=new Int8Array(6)
-  let lastTick=Infinity,dead=false
+  let dead=false
   function update(s,t,menu){
     if(dead)return
-    racers.reset();ghost.reset();snow.reset()
-    if(menu||s.tick<lastTick)decision.fill(0)
-    lastTick=s.tick
-    if(!menu&&!s.free){
-      const candidates=[]
-      // During the chase camera's airborne arc a rider on the next lane can
-      // line up with the inverted helmet. Clear only the nearby field, smoothly.
-      const airborne=s.air?clamp((s.d-s.air.start)/s.air.length):0
-      const liftWindow=fade(airborne,.035,.245)*(1-fade(airborne,.76,.963))
-      if(s.c.id!=='glide')for(let i=0;i<6;i++){
-        const {x:laneX,d}=competitor(s,i),front=d-s.d
-        const flying=s.wing||d>=TAKE&&d<LAND
-        const presence=flying?fade(front,.08,1.87):fade(front,-1.47,-.43)
-        if(!presence||front>(low?87:126)){decision[i]=0;continue}
-        const offset=laneX-s.x
-        if(abs(front)>6.5||decision[i]*offset>2.9)decision[i]=0
-        const guard=flying?2.15+1.37*(1-fade(front,0,5.2)):1.41+.36*fade(s.d-s.c.start,11,39)
-        let x=laneX
-        if(abs(front)<6.5&&(decision[i]||abs(offset)<guard+.5)){
-          if(!decision[i])decision[i]=Math.sign(offset)||sides[i]
-          const side=decision[i],strength=1-fade(abs(front),1.65,6.5)
-          x=clamp(laneX+side*max(0,guard-side*offset)*strength,-10.86,10.86)
-        }
-        if(front<.1&&abs(x-s.x)<1.23)continue
-        const cost=abs(front)+abs(x-s.x)*.95+(front<-.47?4.5:0)
-        candidates.push({i,front,d,x,cost,presence,laneX,side:Math.sign(x-s.x)||sides[i],flying})
-      }
-      // Keep the lane order when two neighbours both move aside for the
-      // player. Only their lateral lines change. Their race clock stays put.
-      candidates.sort((a,b)=>a.side-b.side||a.side*(a.laneX-b.laneX))
-      for(let k=0;k<candidates.length;k++){
-        const a=candidates[k],side=a.side
-        let u=side*a.x
-        for(let j=k-1;j>=0;j--){
-          const b=candidates[j]
-          if(b.side!==side)break
-          const dz=abs(a.d-b.d)
-          if(dz>=2.6)continue
-          const gap=(a.flying||b.flying?2.18:1.75)*(1-fade(dz,1.06,2.6))
-          u=max(u,side*(b.x+centre(b.d)-centre(a.d))+gap)
-        }
-        // An outside line squeezed against the bank leaves the frame softly.
-        a.presence*=(1-fade(u,10.68,11.28))*(1-liftWindow*(1-fade(abs(a.front),8,16)))
-        a.x=side*min(10.95,u)
-      }
-      candidates.sort((a,b)=>a.cost-b.cost)
-      const count=min(candidates.length,low?3:6)
-      for(let j=0;j<count;j++){
-        const {i,front,d,x,presence}=candidates[j]
-        if(presence<=.002)continue
-        const p=racePose(s,i,t,front,x,d)
-        p.presence=presence
-        const detail=front<(low?17:24)&&(!low||j<2)
-        drawRider(racers,detail?near:far,p)
-        if(p.sport!=='wing')snow.cast(p.x,d,p.yaw,p.lift,p.edge,p.sport==='ski',t,i,detail,presence)
-      }
-      const pb=personalBest(s,t)
-      if(pb){
-        spirit.uniforms.fadeIn.value=pb.opacity
-        drawRider(ghost,pb.d-s.d<(low?17:27)?near:far,pb)
-      }
+    ghost.reset()
+    const pb=!menu&&!s.free&&personalBest(s,t)
+    if(pb){
+      spirit.uniforms.fadeIn.value=pb.opacity
+      drawRider(ghost,pb.d-s.d<(low?17:27)?near:far,pb)
     }
-    racers.finish();snow.finish();ghost.finish()
+    ghost.finish()
   }
   return {update,dispose(){
     if(dead)return
-    dead=true;racers.dispose();snow.dispose();ghost.dispose()
+    dead=true;ghost.dispose()
   }}
 }

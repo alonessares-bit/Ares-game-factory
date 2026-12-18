@@ -192,7 +192,7 @@ export function mountainBike({T,V,clamp,group,part,gear,rubber,rod,boot,rider,li
     const buzz=run*(1-air)*(.003*sin(distance*2.27)+.0015*sin(distance*5.11)+.003*rib)
     const drop=.064*load+.014*bank-.019*air+.019*bend+buzz
     const pitch=.056*air+.021*grab-.035*load
-    const roll=-.637*cut+.091*air*turn-.181*cross
+    const roll=-.637*cut+.091*air*turn-.181*cross-.088*spin*cos(pedal)
     const frontY=snow?snow(0,frontZ):0,rearY=snow?snow(0,rearZ):0
     frame.rotation.set(pitch+Math.atan2(frontY-rearY,wheelbase),0,roll,'ZXY')
     frame.position.set(0,-drop+rearY*cos(roll)+rearZ*sin(frame.rotation.x),0)
@@ -237,13 +237,13 @@ export function mountainBike({T,V,clamp,group,part,gear,rubber,rod,boot,rider,li
     // The outside hip and arms resist the frame as it tips underneath.
     // Drop the chest into a fast straight and lift it as the rider brakes.
     const tuck=run*run*(1-bank*.84)*(1-spin*.61)*(1-air)
-    const center=V(-.153*cut-.068*shift+.034*spin*cos(pedal)+.058*cross-.029*change,
-      1.044+.033*run-.111*load-.049*bank-.102*air+.016*drive+.41*pulse+buzz-.035*tuck+.025*unweight,
+    const center=V(-.153*cut-.068*shift+.082*spin*cos(pedal)+.058*cross-.029*change,
+      1.044+.033*run-.111*load-.049*bank-.102*air+.09*spin+.036*drive+.41*pulse+buzz-.035*tuck+.025*unweight,
       .227-.068*spin+.103*load+.061*air-.043*run+.058*tuck+.033*bend)
     seat.position.copy(center);seat.rotation.set(-.24,.06*cut-.053*spin*sin(pedal),.109*cut)
     trunk.position.copy(center)
     trunk.rotation.set(-.508-.204*run-.077*spin-.182*load-.115*air-.051*cross-.154*tuck,
-       -.142*turn+.142*cut+.115*shift-.048*spin*cos(pedal),.308*cut-.09*shift+.129*cross+.039*drive-.054*change,'ZXY')
+       -.142*turn+.142*cut+.115*shift-.048*spin*cos(pedal),.308*cut-.09*shift+.129*cross+.085*drive-.054*change,'ZXY')
     head.rotation.set(-trunk.rotation.x*.801,-.255*turn-.157*cut-.165*shift-.064*change,.239*cut,'YXZ')
     for(let i=0;i<2;i++){
       const l=limbs[i],s=l.s,{foot,shoe}=feet[i]

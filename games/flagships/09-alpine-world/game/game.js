@@ -1,15 +1,13 @@
 import {mountainMap,stampCount} from './atlas.js'
-import {cue,legend,trialLead,comparison,interval,rallyPanel} from './exchange.js'
-import {readGift,teamRun,exportGift,cut,comeback,shareReply,record} from './pass.js'
+import {cue,legend,rallyPanel} from './exchange.js'
 import {missions,short,challenge} from './src/tour.js'
 import {goals} from './src/course.js'
 import {createView} from './chase.js'
 import {alpineSound} from './audio.js'
 import {outfits,freeGear,raceGear,courses,configure,section,sections,names,TAKE,LAND,baseY,stampKey,branchX,clockText,courseFor,clamp,fork,splits} from './src/course.js'
-import {enter,step,desired,progress,waiting,dt,selectGear} from './src/rules.js'
+import {enter,step,desired,progress,waiting,dt,selectGear,speedKmh,canTrick,canBoost} from './src/rules.js'
 import {courseMap} from './route-map.js'
-import {createReel} from './replay.js'
-import {place} from './squad.js'
+import {readControls,drag,taps,SPIN,FLIP} from './src/controls.js'
 const $=id=>document.getElementById(id)
 const set=(id,str)=>{if($(id).textContent!==str)$(id).textContent=str}
 const icon=name=>'<svg aria-hidden="true"><use href="#i-'+name+'"/></svg>'
@@ -47,7 +45,7 @@ for(const name of ['course','sport','scene','speed','gateWidth','target']){
 let cfg=configure(qs),s=enter(cfg),mode='loading',view=null,cursor=0,job=0,acc=0,quiet=safeLoad('alpine.audioOff',false)===true
 let openFrom='lobby',camera='near',endAt=0,server=false,sessionBest=null,tipUntil=0,notif='',dead=false
 let seq=0,uiEpoch=0,finishedUI=false,controlLocks=0,clock=0,ready=false,nextFrame=0
-const keys=new Set(),pointers=new Map(),arm=new WeakMap()
+const pendingTaps=[],keys=new Set(),pointers=new Map(),arm=new WeakMap()
 const aerial=()=>s.c.id==='glide'
 const scoreKey=()=>s.route+'.best',tableKey=()=>s.route+'.times'
 const canServe=/^https?:$/.test(location.protocol)&&['127.0.0.1','localhost','[::1]'].includes(location.hostname)&&!isHost
@@ -57,116 +55,12 @@ const savedStamps=safeLoad('alpine.stamps',0)
 let keepsakes=Number.isInteger(savedStamps)?savedStamps&31:0,atlasReturn='lobby'
 let station=!window.ALPINE_EMBED&&/^[0-4]$/.test(query.get('drop'))?Number(query.get('drop')):0
 const makeRun=()=>enter(cfg,cfg.course==='free'?station:0)
-const reel=createReel({on,sound,render:(...args)=>view.frame(...args),exit:closeMovie,notify:tell})
-// These functions share the original game's button epoch, rendering and audio
-// lifecycle. A practice session never calls keepResult, sends a score or saves
-// a personal best. Replaying a successful tour still uses the same engine.
-let movie=null,practice=null,gift=null,decisions=0
-function updateReelTools(){
- const visible=!!movie?.source.team
- const frame=reel.shown()
- const busy=reel.recording()
- for(const id of ['grab','sendcut']){
-   const b=$(id)
-   b.hidden=!visible
-   b.disabled=!frame||busy
- }
- if(visible)set('grab',frame&&frame.index>frame.c.gates.length-3?'挑战最后三门':'从这刻接手')
-}
-function screenMovie(source,sample){
- movie={source,sample}
- phase('reel')
- try{
-   reel.open(source)
-   set('movieName',sample?'全山接力　·　AI 操作示范':source.c.name+'　·　本局')
-   $('exitFilm').title=sample?'返回大厅':'返回成绩'
-   $('exitFilm').setAttribute('aria-label',$('exitFilm').title)
-   reel.frame(0);updateReelTools();cursor=performance.now()
- }catch{
-   reel.stop();movie=null
-   if(sample)lobby()
-   else showResult()
-   tell('这局未能生成回放，已保留成绩')
- }
-}
-function previewTour(){
- if(mode!=='lobby'||!s.team)return
- if(gift)return previewLeg(gift)
- sound.init()
- try{screenMovie(teamRun(cfg),true)}catch{tell('示范未能载入，可以直接出发')}
-}
-let exporting=false
-async function saveChallenge(trial){
- if(exporting)return
- exporting=true
- try{
-   await exportGift(trial)
-   tell('已准备离线三门挑战')
- }catch{
-   tell(window.ALPINE_PACKED?'挑战未能导出，请重试':'导出失败，请检查本机服务和构建依赖',4)
- }finally{exporting=false}
-}
-function chooseMoment(share){
- if(!movie||mode!=='reel'||!reel.tick()||reel.recording())return
- try{
-   const trial=cut(movie.source,reel.tick(),movie.sample?'team':'local')
-   if(share){saveChallenge(trial);return}
-   trial.own=!movie.sample
-   reel.stop();movie=null;previewLeg(trial)
- }catch{tell('无法接手这一段，请重播再试')}
-}
-function previewLeg(trial){
- practice=trial
- cfg=trial.entry.cfg
- s=comeback(trial);sessionBest=null
- view.frame(s,dt,'play',camera)
- sheet('routes','接力练习　 /　 '+timerText(s.t),'接手三道门',trialLead(trial),
-   [button('开始挑战',startLeg,'primary'),button('导出挑战',()=>saveChallenge(trial)),button('跑全程',start),button('大厅',()=>lobby())])
- $('panel').dataset.kind='ready'
- respond('ALPINE_PRACTICE',{status:'ready',sport:s.sport})
-}
-function startLeg(){
- if(!practice)return
- decisions=0
- s=comeback(practice)
- respond('ALPINE_PRACTICE',{status:'playing',sport:s.sport})
- // Previous pass or penalty text belongs to the donor's run, not the three new gates.
- if(s.event?.type==='pass'||s.event?.type==='miss'||s.event?.type==='landing')s.event=null
- endAt=0;finishedUI=false;phase('play')
- sound.init();sound.play(true);sound.update(s)
- $('swap').hidden=true
- set('record','')
- $('sections').replaceChildren(document.createTextNode(''))
- updateHUD()
- view.frame(s,dt,'play',camera)
- cursor=performance.now()
-}
-function endLeg(){
- const trial=practice,r=record(trial.source,s)
- const active=decisions>=5
- const won=active&&r.score>=2
- endAt=performance.now()
- const again=button('再试这一刻',startLeg,'primary')
- const share=button('导出我的挑战',()=>{
-   try{saveChallenge(shareReply(trial,s))}
-   catch{tell('本次操作未能复演，未导出')}
- })
- const title=won?(r.score===3?'三门全过':'挑战完成'):(active?'再试一次':'试滑结束')
- sheet(won?'won':'lost',interval(trial)+'　 /　 接力练习',title,comparison(trial,r,active),
-    [again,...(active?[share]:[]),button('跑全程',start),button('大厅',()=>lobby())])
- $('panel').dataset.kind='practice'
- respond('ALPINE_PRACTICE',{status:'finished',sport:s.sport})
-}
 function relayLobby(){
  const show=!!s.team
  document.body.dataset.rally=show?'yes':'no'
  set('tagline',show?'全山接力　 /　 五段换项':'冬季山地运动会')
  set('issue',show?'1.72 KM':'VOL. 07')
- $('watch').hidden=!show
  if(!show)return
- $('watch').setAttribute('aria-label',gift?'重开来稿的三门挑战':'看接力示范，可随时接手')
- $('watch').querySelector('small').textContent=gift?'三门挑战　/　离线':'路线示范　/　AI 操作'
- $('watch').querySelector('b').textContent=gift?'重开来稿':'看高光，接着玩'
  $('story').innerHTML=legend(s)
  $('story').setAttribute('aria-label','自动换项，依次为'+s.team.map(k=>short[k]).join('、'))
 }
@@ -174,30 +68,9 @@ function rallyHUD(){
  const el=$('objective')
  el.hidden=!s.team
  if(!s.team)return
- if(practice){
-    set('lap','三门挑战')
-    set('timer',timerText((s.tick-practice.source.tick)*dt))
-    const cost=s.penalty-practice.source.penalty
-    set('penalty',cost?'+'+cost.toFixed(2):'')
-    set('count',(s.passed-practice.source.score)+'/3')
-    set('stylePts',String(s.style-practice.source.style))
-    set('needed','还剩 '+(practice.end-s.index)+' 道')
-    set('place','练习')
-    set('gateText','通过')
-    const move=s.wing?'俯冲':s.gear==='bike'?'加油':'蓄力'
-    set('how',s.tick-practice.source.tick<108?(touch?'左右键转向，按右侧'+move:'左右键转向，空格'+move):'')
-    set('transition','');set('verse','')
-    const length=s.c.gates[practice.end-1].d-practice.source.d
-    const pct=clamp((s.d-practice.source.d)/length)
-    $('progressbar').firstElementChild.style.width=pct*100+'%'
-    $('progressbar').lastElementChild.style.left=pct*100+'%'
-    $('sections').lastChild.textContent=interval(practice)
-    el.hidden=true
-    return
- }
  const onset=s.cuts.at(-1)?.time
  if(s.zone>0&&onset&&s.t-onset<1.8){
-   set('transition',short[s.sport]+'　/　'+names[s.zone])
+   set('transition',s.sport==='mtb'?'MTB　/　碎石坡':short[s.sport]+'　/　'+names[s.zone])
  }
  const label=cue(s,sections)
  set('objective',label)
@@ -205,16 +78,6 @@ function rallyHUD(){
  el.dataset.active=String(!!(s.marks&(1<<s.zone)))
 }
 
-function openMovie(){
- if(mode==='won'&&s.win&&!practice)screenMovie(s,false)
-}
-function closeMovie(){
- if(mode!=='reel')return
- const sample=movie?.sample
- movie=null;reel.stop()
- if(sample){lobby();return}
- view.frame(s,dt,'won',camera);showResult()
-}
 function timerText(seconds){
  const h=round(seconds*100)
  return String(Math.floor(h/6000)).padStart(2,'0')+':'+String(Math.floor(h/100)%60).padStart(2,'0')+'.'+String(h%100).padStart(2,'0')
@@ -225,13 +88,13 @@ function resetInput(){
   p.node?.classList.remove('on')
   try{if(p.node?.hasPointerCapture(id))p.node.releasePointerCapture(id)}catch{}
  }
- pointers.clear()
+ pointers.clear();pendingTaps.length=0;$('rail').hidden=true
 }
 function phase(next){
  resetInput();uiEpoch++;mode=next;document.body.dataset.state=next
- $('panel').hidden=!panelStates.has(mode);$('panel').dataset.kind=''
+ $('panel').hidden=!panelStates.has(mode)
  if(document.activeElement instanceof HTMLButtonElement)document.activeElement.blur()
- if(mode!=='play')sound.play(false)
+ if(mode!=='play')sound.play(false,mode==='paused'||mode==='atlas'&&atlasReturn==='paused')
  $('note').textContent=''
  cursor=performance.now();acc=0;nextFrame=0
 }
@@ -260,24 +123,21 @@ function selectMenu(){
  $('sun').setAttribute('aria-label',$('sun').title)
  set('weather',(s.free?names[station]:wing?'冰谷':c.id==='skyline'?'东麓':'北坡')+'　/　'+(cfg.scene==='blue'?'蓝调夜场':'暮光'))
  set('elevation',round(3840+baseY(c.start)).toLocaleString('en-US')+' M')
- set('hint',(wing?'A / D 穿环　空格俯冲':'A / D 压弯　空格'+(s.gear==='bike'?'加油':outfits[s.gear].action))+(s.free?'　Q 换装备　H 旗门':'　P 暂停'))
+ set('hint',wing?'A / D 穿环　Shift 俯冲':s.free?'A / D 转向　S 刹车　Q 换装　H 旗门':'A / D 转向　S 刹车　空格跳　J / K 花式　Shift 冲刺')
 }
 function lobby(options={}){
- practice=null;movie=null
- if(mode==='reel')reel.stop()
  cfg=configure(options,cfg)
  s=makeRun();endAt=0;finishedUI=false;phase('lobby');selectMenu();relayLobby()
  view?.frame(s,dt,'lobby');respond('ZAOCHANG_READY',{rules:cfg})
 }
 function start(){
- practice=null;movie=null;decisions=0
  if(!ready||dead)return
- if(mode==='reel')reel.stop()
+ sound.play(false)
  s=makeRun();endAt=0;finishedUI=false;phase('play')
  const prev=safeLoad(scoreKey(),null)
  sessionBest=Number.isFinite(prev?.elapsed)?prev:null
- if(sessionBest&&Array.isArray(prev.samples)&&prev.samples.length<=2400&&prev.samples.every(v=>Array.isArray(v)&&[3,9].includes(v.length)&&v.every(Number.isFinite)))s.prevTrack=prev.samples
- sound.init();sound.play(true);sound.event({type:'start'},s);sound.update(s)
+ if(sessionBest&&Array.isArray(prev.samples)&&prev.samples.length<=2400&&prev.samples.every(v=>Array.isArray(v)&&v.length===12&&v.every(Number.isFinite)))s.prevTrack=prev.samples
+ sound.init();sound.play(true);sound.event({type:'start'},s);if(s.wing)sound.event({type:'take'},s);sound.update(s)
  $('swap').hidden=!s.free
  set('record',sessionBest&&!s.free?'个人最佳  '+timerText(sessionBest.elapsed):'')
  $('sections').textContent=''
@@ -356,12 +216,12 @@ function row(k,v){return '<div class="line"><span>'+k+'</span><b>'+v+'</b></div>
 function pause(fromMap=false){
  if(mode!=='play'&&!(fromMap===true&&mode==='atlas'))return
  phase('paused')
- const guide=(touch?'滑动或点左右键':'A / D 或方向键')+'控制方向。'+(s.wing?'':s.gear==='mtb'?'按住'+(touch?'踩踏键':'空格')+'加速，进弯松开，落地前扶正车头。':s.gear==='bike'?'按住油门提速，上坡前加足油门可翻转。':'跳台前按住'+(touch?'动作键':'空格')+'蓄力，离地后松手，落地前回正。')
- const race=practice?'接手练习不计排名，亲手通过至少两道门。':s.free?'自由滑行不计排名。地面立即换装，空中选择会在落雪时生效。':(s.c.id==='dash'?'漏过 4 道门就出局。':'至少通过 '+s.c.goal+' 个检查点。漏过一个加时 0.65 秒。')+(s.c.id==='glide'?'':'同场对手为电脑。')+' 花式星需零摔倒且达到 '+s.c.flair+' 分。'
- sheet('paused','PAUSED  /  '+s.c.name,'暂停中',row(practice?'接手练习':'当前进度',practice?(s.passed-practice.source.score)+' / 3　'+timerText((s.tick-practice.source.tick)*dt):Math.floor(progress(s)*100)+'%　'+timerText(s.t))+
-    (s.team&&!practice?'<p class="goalnote">'+short[s.sport]+'　·　'+missions[challenge(s)]+'</p>':'')+
-    '<p>'+guide+(s.wing?'按住'+(touch?'俯冲键':'空格')+'俯冲，松开拉平。':s.c.end>=TAKE&&s.d<TAKE?'翼装时按住俯冲，松开拉平。':'')+'</p><p class="sub">'+race+'</p>',
-    [button('继续滑行',resume,'primary'),button('重开',practice?startLeg:start),button('大厅',()=>lobby()),...(s.free?[button('雪山地图',openAtlas,'atlas-link')]:[]),button(camera==='near'?'远镜头':'近镜头',()=>{camera=camera==='near'?'wide':'near';resume()})])
+ const guide=touch?'空白处左右拖转向，下拉刹车。直道按住冲刺，松手或腾空回充。点跳、转体或空翻随时起飞。':'A / D 或 ← → 转向，S 或 ↓ 刹车。空格跳，J 转体，K 空翻。Shift / W / ↑ 冲刺，松手或腾空回充。'
+ const race=s.free?'自由滑行不计排名。地面立即换装，空中选择会在落雪时生效。':(s.c.id==='dash'?'漏过 4 道门就出局。':'至少通过 '+s.c.goal+' 个检查点。漏过一个加时 0.65 秒。')+' 花式星需零摔倒且达到 '+s.c.flair+' 分。'
+ sheet('paused','PAUSED  /  '+s.c.name,'暂停中',row('当前进度',Math.floor(progress(s)*100)+'%　'+timerText(s.t))+
+    (s.team?'<p class="goalnote">'+short[s.sport]+'　·　'+missions[challenge(s)]+'</p>':'')+
+    '<p>'+guide+(s.wing?'':'亮坡起跳，可接两种花式，自动落稳。')+'翼装按住'+(touch?'俯冲':'Shift')+'下潜，松开拉平。</p><p class="sub">'+race+'</p>',
+    [button('继续滑行',resume,'primary'),button('重开',start),button('大厅',()=>lobby()),...(s.free?[button('雪山地图',openAtlas,'atlas-link')]:[]),button(camera==='near'?'远镜头':'近镜头',()=>{camera=camera==='near'?'wide':'near';resume()})])
  respond('ZAOCHANG_PAUSED',{paused:true})
 }
 function resume(){
@@ -423,12 +283,12 @@ function keepResult(){
 function showResult(){
  const caption=s.win?s.free?'自由滑行完成':s.fresh?'个人新纪录':s.finishReason:'再试一次'
  let body='<div class="big">'+timerText(s.elapsed)+'</div>'
- if(!s.win)body+='<p>'+s.finishReason+'。'+(s.c.id==='dash'?'进入旗门前提前松手，给雪板留出回正的距离。':'需通过 '+s.c.goal+' 个检查点。看上方方向提示，用短按修正线路。')+'</p>'
+ if(!s.win)body+='<p>'+s.finishReason+'。'+(s.c.id==='dash'?'进入旗门前减小转向，给雪板留出回正的距离。':'需通过 '+s.c.goal+' 个检查点。看上方方向提示，用短按修正线路。')+'</p>'
  if(!s.free)body+=row('实跑 / 加时',timerText(s.t)+'  +'+s.penalty.toFixed(2)+' s')
  body+=row('检查点 / 花式分',s.passed+' / '+s.c.gates.length+'　  '+s.style+' 分')
  if(s.free)body+=row('本局印记　·　累计打卡',stampCount(s.stamps)+' 枚　·　'+stampCount(keepsakes)+' / 5')
  if(s.wing||s.c.end>TAKE&&s.d>TAKE&&s.c.start<LAND)body+=row('穿环 / 完美动作',s.rings+' 次　 /　 '+s.perfect+' 次')
- if(!s.free&&s.c.id!=='glide'&&s.win)body+=row('本场名次 · 电脑对手',place(s)+' / 7')
+ if(s.trickCount)body+=row('完美落稳 / 摔倒',s.stomps+' 次　 /　 '+s.falls+' 次')
  if(s.win&&!s.free){
    const neat=!s.miss,stylish=s.style>=s.c.flair&&!s.falls
    const goals=[[true,'完赛'],[neat,neat?'全通过':'漏 '+s.miss+' 道'],[stylish,stylish?'花式达标':s.falls?'摔倒 '+s.falls+' 次':'花式差 '+Math.ceil(s.c.flair-s.style)+' 分']]
@@ -437,11 +297,38 @@ function showResult(){
  if(s.team)body+=rallyPanel(s)
  if(s.win&&server&&!s.free)body+='<p id="netRank" class="sub">'+(s.net?'本站第 '+s.net+' 名':'成绩已保留在本机')+'</p>'
  sheet(s.win?'won':'lost',s.c.name+'　/　'+outfits[aerial()?'wing':s.gear].name,caption,body,
-   [button('再来一局',start,'primary'),...(s.win?[button('看高光',openMovie,'movie')]:[]),button('换赛道',setCourse),button('大厅',()=>lobby()),...(!s.free?[button('成绩榜',rankings)]:[button('雪山地图',openAtlas,'atlas-link')])])
+   [button('再来一局',start,'primary'),button('换赛道',setCourse),button('大厅',()=>lobby()),...(!s.free?[button('成绩榜',rankings)]:[button('雪山地图',openAtlas,'atlas-link')])])
+}
+const glyphs={
+ snow:[['跳','M5 12l7-7 7 7M5 19l7-7 7 7'],['转体','M8 17C-1 15 1 6 12 6s13 9 2 11m3-5-4 5 5 3'],['空翻','M5 16a8 8 0 1 1 8 4M3 10l2 7 6-3']],
+ wheels:[['兔跳','M3 20h18M4 14l8-9 8 9m-8-8v9'],['转车','M5 11a4 4 0 1 0 .1 0M19 11a4 4 0 1 0 .1 0M5 15l5-8 5 8h4l-4-11h-3'],['后空翻','M4 11a8 8 0 1 1 7 9M2 5l2 7 6-3']],
+ wing:[['展翼','M2 6l10 5 10-5-4 9-6 3-6-3z'],['桶滚','M3 12h18M15 19a8 8 0 1 1 5-12M15 7h5V2'],['翻身','M4 15a8 8 0 0 1 14-8l2 3M4 14l2 3a8 8 0 0 0 14-8M14 10h6V4']]
+}
+function actionHUD(up){
+ const nav=$('touch'),el=$('sprint')
+ if(nav.dataset.gear!==s.sport){
+   nav.dataset.gear=s.sport
+   const group=s.wing?'wing':s.sport==='mtb'||s.sport==='bike'?'wheels':'snow'
+   const labels=glyphs[group]
+   for(const [i,id] of ['jump','spin','flip'].entries()){
+     set(id+'Name',labels[i][0])
+     $(id).querySelector('path').setAttribute('d',labels[i][1])
+   }
+   set('sprintName',s.wing?'俯冲':'冲刺')
+ }
+ const bright=s.air?canBoost(s):!s.wing&&up<=8
+ $('jump').classList.toggle('ready',bright)
+ $('spin').classList.toggle('dim',!canTrick(s,SPIN)||!!s.aero)
+ $('flip').classList.toggle('dim',!canTrick(s,FLIP)||!!s.aero)
+ el.classList.toggle('low',s.exhausted&&!s.wing)
+ el.classList.toggle('boost',s.sprinting)
+ $('energy').style.strokeDashoffset=String(100*(1-s.energy))
+ set('sprintSub',s.wing?(s.sprinting?'松开拉平':'按住'):round(s.energy*100)+'%')
+ set('drive',s.reset?'回正中':s.braking?'刹车':s.exhausted?'耗尽回充':s.sprinting?(s.wing?'俯冲中':'冲刺中'):s.wing?'滑翔':s.energy<1?'体力回充':s.air?'体力已满':'按住冲刺')
+ $('hud').classList.toggle('boost',s.sprinting)
 }
 function hudSignal(){
  const g=s.next,up=waiting(s),remaining=s.c.end-s.d,side=desired(s)-s.x
- const air=s.wing||!!s.air
  const kit=outfits[s.sport]
  const forkG=g?.two&&g.d===splits[fork(g.d)]?.d
  let label='对准旗门',sym='◆',dist=g?ceil(g.d-s.d):ceil(remaining)
@@ -465,17 +352,16 @@ function hudSignal(){
  const active=last&&last.until>s.t
  // An airborne gate can be crossed mid-spin. Keep the trick readable and
  // only add a compact miss cue. Counters and time penalties stay on screen.
- const inFlight=s.air?(s.stunt?.label||'腾空')+'　'+Math.floor(s.d-s.air.start)+' m'+(active&&last.type==='miss'?' · 漏门':''):''
- const msg=s.reset?'回到赛道':inFlight||(active?last.label:s.charge>.61?'蓄力 '+round(s.charge*100)+'%':'')
- set('feed',last&&['switch','take','touch'].includes(last.type)&&s.t<last.until?'':msg)
- const tone=last&&last.until>s.t&&['miss','fall','scrape'].includes(last.type)?'bad':''
+ const left=s.air?(s.air.start+s.air.length-s.d)/s.speed:0
+ const inFlight=s.air?((s.air.guard>s.tick?'落稳中':s.stunt.label)+'　'+left.toFixed(1)+' s'):''
+ const msg=s.reset?s.bail?'BAIL!':'回到赛道':inFlight||(active?last.label:'')
+ set('feed',s.aero?.move||(!s.air&&active&&['switch','take','touch'].includes(last.type)?'':msg))
+ const tone=active&&!s.air?(last.result||(['miss','fall','scrape'].includes(last.type)?'bad':'')):''
  if($('feed').dataset.tone!==tone)$('feed').dataset.tone=tone
- const power=max(s.charge,s.throttle)
- $('power').hidden=power<.015;$('power').firstElementChild.style.width=power*100+'%'
- set('hold',kit.action)
+ actionHUD(up)
  if(s.free)set('swap',s.swapTo?'落地换'+(s.swapTo==='mtb'?'山地车':s.swapTo==='bike'?'摩托':outfits[s.swapTo].name):'换装备')
- if($('hold').dataset.k!==s.sport){
-    $('hold').dataset.k=s.sport;$('sportLabel').previousElementSibling.querySelector('use').setAttribute('href','#i-'+s.sport)
+ if($('jump').dataset.k!==s.sport){
+    $('jump').dataset.k=s.sport;$('sportLabel').previousElementSibling.querySelector('use').setAttribute('href','#i-'+s.sport)
     set('sportLabel',kit.name)
     if(mode==='play')respond('ALPINE_SPORT',{sport:s.sport})
  }
@@ -490,7 +376,12 @@ function hudSignal(){
    notice='最后 100 米';sub=s.c.flyingEnd?'从光环中穿过':'穿过终点门'
  }
  set('transition',notice);set('verse',sub)
- const guide=s.wing&&s.d<TAKE+115?(touch?'横滑穿环，按住俯冲，松开拉平':'左右穿环　按住空格俯冲，松开拉平'):!air&&up<29&&s.t<10?(s.sport==='mtb'?'起跳前松开，落地前扶正':s.sport==='bike'?(touch?'按住油门冲坡':'空格加油冲坡'):(touch?'起跳前按住'+kit.action:'起跳前按住空格')+'，落地前回正'):s.t<3.45?(touch?'左右键或横滑转向':'A / D 或 ← → 转向')+'　'+(touch?'按住':'空格')+kit.action:''
+ let guide=''
+ if(s.wing&&s.d<TAKE+115)guide=touch?'左右穿环　按住俯冲　松开拉平':'左右穿环　按住 Shift 俯冲　松开拉平'
+ else if(s.air){
+   if(canTrick(s,SPIN)||canTrick(s,FLIP))guide=s.air.used?'再点另一招 · 双招加分':touch?'点转体或空翻　自动落稳':'J 转体　K 空翻　自动落稳'
+ }else if(up<24)guide=up<=8?'亮坡 · 点跳或花式飞得更高':'前方亮坡 · 可接两招'
+ else if(s.t<2.65)guide=touch?'左右拖动　下拉刹车　点花式直接起跳':'A / D 转向　S 刹车　空格跳　J / K 花式　Shift 冲刺'
  set('how',guide)
 }
 function updateHUD(){
@@ -502,15 +393,20 @@ function updateHUD(){
  $('sections').lastChild.textContent=names[s.zone]+'　·　'+ceil(s.c.end-s.d)+' m'
  set('count',s.passed+'/'+s.c.gates.length);set('gateText',aerial()?'穿环':'通过');set('stylePts',String(s.style))
  set('needed',s.free?(s.stamps&(1<<s.zone)?'✓ 已打卡 · '+stampCount(keepsakes)+'/5':goals[s.zone]):s.c.id==='dash'?'漏门 '+s.miss+' / 4':s.passed>=s.c.goal?'已达标，冲向终点':s.passed+s.c.gates.length-s.index<s.c.goal?'本局未达标':'还需 '+(s.c.goal-s.passed)+(aerial()?' 环':' 道'))
- set('km',String(round(3.6*Math.hypot(s.speed,s.v))))
+ set('km',String(speedKmh(s)))
  document.querySelector('.ticks i').style.width=clamp(s.speed/48)*100+'%'
- set('place',s.free||aerial()?'':'电脑赛　'+place(s)+'/7')
+ set('surface',s.air?'腾空':({hardpack:'硬雪',powder:'粉雪',gravel:'碎石',air:'飞行'})[s.surface])
+ set('combo','×'+s.combo)
  hudSignal();rallyHUD()
 }
 function bindInput(){
- on($('watch'),'click',previewTour)
- on($('grab'),'click',()=>chooseMoment(false))
- on($('sendcut'),'click',()=>chooseMoment(true))
+ // Short, tapered streaks fan out from the vanishing point at the edges.
+ for(let i=0;i<38;i++){
+   const ray=document.createElement('i')
+   ray.style.cssText='--angle:'+((i%2?180:0)+((i*37)%85-42))+'deg;--delay:-'+i*.083+'s;--period:'+(330+i%5*62)+'ms'
+   $('rush').append(ray)
+ }
+
  on($('start'),'pointerdown',()=>{if(!quiet&&mode==='lobby')sound.init()})
  on($('start'),'click',e=>{if(mode==='lobby'&&(!e.detail||arm.get($('start'))===uiEpoch))start()})
  on($('garage'),'click',e=>{
@@ -521,18 +417,18 @@ function bindInput(){
  on($('atlas'),'click',openAtlas)
  on($('pause'),'click',pause);on($('rank'),'click',rankings)
  on($('sun'),'click',()=>lobby({scene:cfg.scene==='blue'?'sunset':'blue'}))
- on($('mute'),'click',()=>{quiet=!quiet;safeSave('alpine.audioOff',quiet);refreshSound();if(!quiet){sound.init();sound.event({type:'pass'},s)}$('mute').blur()})
+ on($('mute'),'click',()=>{quiet=!quiet;safeSave('alpine.audioOff',quiet);refreshSound();if(!quiet&&mode==='play')sound.init();$('mute').blur()})
  on($('wide'),'click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{tell('可使用浏览器的全屏功能')}})
  if(!document.fullscreenEnabled)$('wide').hidden=true
  on($('courseBtn'),'click',setCourse);on($('close'),'click',closePanel)
  const cycle=()=>{
   if(!s.free||mode!=='play')return
   const next=freeGear[(freeGear.indexOf(s.swapTo||s.gear)+1)%freeGear.length]
-  selectGear(s,next)
+  if(selectGear(s,next)&&!s.air&&!s.wing)sound.event({type:'swap'},s)
   if(s.air||s.wing)tell(s.swapTo?'落雪后换成'+outfits[s.swapTo].name:'已取消换装',1.04)
  }
  on($('swap'),'click',cycle)
- on(document,'visibilitychange',()=>{if(document.hidden){if(mode==='reel')closeMovie();else pause()}})
+ on(document,'visibilitychange',()=>{if(document.hidden)pause()})
  on(window,'blur',resetInput)
  const rotate=()=>{resetInput();view?.resize()}
  on(window,'orientationchange',rotate)
@@ -544,7 +440,7 @@ function bindInput(){
    if(e.isComposing||e.altKey||e.metaKey||e.ctrlKey)return
    if(!e.repeat&&e.code==='KeyM'&&(mode==='lobby'||mode==='atlas'||s.free&&['play','won','paused'].includes(mode))){if(mode==='atlas')backFromMap();else openAtlas();return}
    if(e.key==='Escape'||e.code==='KeyP'){
-     if(!e.repeat){if(mode==='play')pause();else if(mode==='reel')closeMovie();else if(panelStates.has(mode))closePanel()}
+     if(!e.repeat){if(mode==='play')pause();else if(panelStates.has(mode))closePanel()}
      return
    }
    if(e.target instanceof HTMLButtonElement&&e.target.matches(':focus-visible')&&['Enter','Space'].includes(e.code))return
@@ -552,7 +448,7 @@ function bindInput(){
    if(e.code==='Enter'&&!e.repeat){
      if(mode==='lobby')start()
      else if(mode==='paused')resume()
-     else if(['won','lost'].includes(mode)&&performance.now()-endAt>530)(practice?startLeg:start)()
+     else if(['won','lost'].includes(mode)&&performance.now()-endAt>530)start()
      return
    }
    if(mode==='lobby'&&!e.repeat){
@@ -567,44 +463,49 @@ function bindInput(){
    if(!e.repeat&&e.code==='KeyH'&&s.free){s.raceFlags=!s.raceFlags;tell(s.raceFlags?'赛门旗开启':'雪道标杆开启');return}
    if(!e.repeat&&e.code==='KeyV'){tell(view.toggleMotion()?'动感镜头开启':'舒适镜头开启');return}
    if(!e.repeat&&e.code==='KeyC')camera=camera==='wide'?'near':'wide'
+   if(!e.repeat&&taps[e.code])pendingTaps.push(taps[e.code])
    keys.add(e.code)
  })
  on(window,'keyup',e=>keys.delete(e.code))
  const touchables=[$('world'),...$('touch').querySelectorAll('button')]
+ function move(p,e){
+   if(p.id!=='world')return
+   const dx=e.clientX-p.x,dy=e.clientY-p.y
+   Object.assign(p,drag(dx,dy,p.brake))
+   $('knob').style.transform='translate('+clamp(dx,-44,44)+'px,'+(p.brake?12*p.brake:0)+'px)'
+   $('rail').classList.toggle('brake',!!p.brake)
+ }
  for(const el of touchables){
    on(el,'pointerdown',e=>{
-    if(mode!=='play'||e.button!==0)return
+    if(mode!=='play'||e.button!==0||[...pointers.values()].some(p=>p.node===el))return
     e.preventDefault()
-    const drag=el===$('world'),hold=el===$('hold')
-    const b=el.getBoundingClientRect()
     el.setPointerCapture(e.pointerId)
-    pointers.set(e.pointerId,{node:el,drag,hold,turn:Number(el.dataset.axis||0),start:e.clientX,ox:s.x,w:min(400,b.width*.74),aim:s.x})
-    if(!drag)el.classList.add('on')
+    const p={node:el,id:el.id,x:e.clientX,y:e.clientY}
+    pointers.set(e.pointerId,p)
+    if(p.id==='world'){
+      const rail=$('rail')
+      rail.hidden=false;rail.style.left=p.x+'px';rail.style.top=p.y+'px'
+      move(p,e)
+    }else{
+      if(taps[p.id])pendingTaps.push(taps[p.id])
+      el.classList.add('on')
+    }
    })
    on(el,'pointermove',e=>{
-    const p=pointers.get(e.pointerId);if(!p?.drag||mode!=='play')return
-    p.aim=clamp(p.ox+((e.clientX-p.start)/p.w)*25,-11.9,11.9)
+     const p=pointers.get(e.pointerId)
+     if(p&&mode==='play')move(p,e)
    })
    for(const type of ['pointerup','pointercancel','lostpointercapture'])on(el,type,e=>{
-    const p=pointers.get(e.pointerId);if(!p)return
-    pointers.delete(e.pointerId)
-    if(![...pointers.values()].some(v=>v.node===p.node))p.node.classList.remove('on')
+     const p=pointers.get(e.pointerId)
+     if(!p)return
+     pointers.delete(e.pointerId);p.node.classList.remove('on')
+     if(p.id==='world')$('rail').hidden=true
    })
  }
-}
-function axis(){
- let key=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'))
- let hand=0,drag=false,press=keys.has('Space')||keys.has('ArrowUp')||keys.has('KeyW')
- for(const p of pointers.values()){
-   if(p.hold)press=true
-   if(p.drag){drag=true;hand=clamp((p.aim-s.x)*.493-s.v*.028,-1,1)}
-   else key+=p.turn
- }
- return [drag&&!key?hand:clamp(key,-1,1),press]
 }
 function frame(now){
  if(dead)return
- const actionFrame=mode==='play'||mode==='reel'||mode==='coast'
+ const actionFrame=mode==='play'||mode==='coast'
  if(now<cursor||actionFrame&&now<nextFrame-.82){job=requestAnimationFrame(frame);return}
  if(actionFrame){
    // A high-refresh touch display should not pay to re-render identical poses.
@@ -614,14 +515,13 @@ function frame(now){
  const delta=clamp((now-cursor)*.001,.0001,.167);cursor=now
  if(tipUntil&&now>tipUntil){$('note').textContent='';tipUntil=0}
  if(!document.hidden&&view){
-  if(mode==='lobby'||mode==='routes'&&!practice||mode==='ranking'&&openFrom==='lobby'){
+  if(mode==='lobby'||mode==='routes'||mode==='ranking'&&openFrom==='lobby'){
     if(now-clock>(touch?32:21)){view.frame(s,clamp((now-clock)*.001,dt,.1),'lobby');clock=now}
   }else if(mode==='play'){
    acc+=delta
    while(acc>=dt&&!s.done){
-     const [v,a]=axis()
+     const [v,a]=readControls(keys,pointers,pendingTaps.shift())
      step(s,v,a)
-     if(practice&&(Math.abs(v)>.08||a))decisions++
      for(const e of s.events){
        sound.event(e,s)
        if(e.type==='stamp'&&s.free&&!(keepsakes&(1<<e.zone))){
@@ -630,20 +530,16 @@ function frame(now){
        }
      }
      acc-=dt
-     if(practice&&s.index>=practice.end)break
    }
    sound.update(s);updateHUD();view.frame(s,delta,'play',camera)
-   if(practice&&s.index>=practice.end)endLeg()
-   else if(s.done){
+   if(s.done){
      keepResult();resetInput();uiEpoch++
      mode='coast';document.body.dataset.state='coast';$('global').hidden=true
      sound.event({type:'finish'},s)
    }
-  }else if(mode==='reel'){
-    reel.frame(delta);updateReelTools()
   }else if(mode==='coast'){
     view.frame(s,delta,s.win?'won':'lost',camera)
-    if(now-endAt>665){$('global').hidden=false;showResult()}
+    if(now-endAt>1980){$('global').hidden=false;showResult()}
   }
  }
  job=requestAnimationFrame(frame)
@@ -661,7 +557,7 @@ function applyRules(data,id){
 }
 function destroy(){
  if(dead)return
- dead=true;cancelAnimationFrame(job);events.abort();resetInput();reel.stop();sound.dispose();view?.dispose();view=null;phase('disposed')
+ dead=true;cancelAnimationFrame(job);events.abort();resetInput();sound.dispose();view?.dispose();view=null;phase('disposed')
  respond('ZAOCHANG_DISPOSED')
 }
 const host=(()=>{try{const ref=document.referrer&&new URL(document.referrer);return ref&&/^https?:$/.test(ref.protocol)?ref.origin:''}catch{return ''}})()
@@ -675,7 +571,7 @@ function bridge(e){
  if(m.type==='ZAOCHANG_APPLY_RULES'&&Number.isSafeInteger(m.requestSeq)&&m.requestSeq>seq){
     seq=m.requestSeq;applyRules(m.rules??m.payload,seq)
  }
- if(m.type==='ZAOCHANG_PAUSE'){if(mode==='reel')closeMovie();else m.paused!==false?pause():resume()}
+ if(m.type==='ZAOCHANG_PAUSE'){m.paused!==false?pause():resume()}
  if(m.type==='ZAOCHANG_RESUME')resume()
  if(m.type==='ZAOCHANG_RESTART')start()
 }
@@ -697,7 +593,6 @@ async function mount(){
    if(dead){view.dispose();return}
    ready=true;$('start').disabled=false
    lobby()
-   try{gift=readGift();if(gift)previewLeg(gift)}catch{gift=null;lobby();tell('无法复演来稿，已回到大厅',4)}
    job=requestAnimationFrame(frame)
  }catch(e){if(dead)return;phase('error');set('status','无法载入三维场景，请检查浏览器的硬件加速或用离线版打开。');$('retry').hidden=false;console.error(e)}
 }

@@ -1,4 +1,5 @@
 // Source manifest and local-only three-package exporter. No install or network step.
+import {clips} from '../game/audio.js'
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, open, readFile, readdir, realpath, unlink } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
@@ -8,37 +9,38 @@ import { gzipSync } from 'node:zlib'
 const here=fileURLToPath(import.meta.url)
 const project=resolve(dirname(here),'..')
 const gameFiles=[
-  'exchange.js','pass.js','relay-world.js','src/tour.js',
+  'src/controls.js','assets/ASSET_MANIFEST.md',...Object.values(clips).map(f=>f.slice(2)),
+  'exchange.js','relay-world.js','src/tour.js',
   'CREDITS.txt','Inter-OFL.txt','THREE-LICENSE.txt','alpine-crags-lite.jpg','alpine-crags.jpg',
   'alpine-forest.js','fir05.js','rock05.js','stube.js','valley06.js','mtb07.js','alpine-massif.js','alpine-rider.js','alpine-world.js','atlas.js','audio.js','bold.woff2',
   'chase.js','effects.js','festival.js','lift.js','village.js','game.js','game_config.json','geology.js','icefall.js','index.html','music.js',
-  'regular.woff2','replay.js','route-map.js','squad.js','src/course.js','src/reel.js','src/rules.js','style.css',
+  'regular.woff2','route-map.js','squad.js','src/course.js','src/rules.js','style.css',
   'takeoff.js','three.core.min.js','three.module.min.js','venue.js'
 ]
 export const workspacePaths=Object.freeze([
   ...gameFiles.map(name=>'game/'+name),
   'README.md','package.json','package-lock.json','docs/三包对接.md',
   ...['build','serve','ranking','server','distribute'].map(name=>'tools/'+name+'.mjs'),
-  ...['rules','pack','ranking'].map(name=>'checks/'+name+'.test.mjs')
+  'checks/ride.mjs',...['rules','pack','ranking'].map(name=>'checks/'+name+'.test.mjs')
 ].sort())
 const names=['play.json.gz','full.json.gz','workspace.tar.gz']
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex')
 const gzip=bytes=>gzipSync(bytes,{level:9})
 const jsonZip=data=>gzip(JSON.stringify(data))
-const binary=name=>/\.(?:jpg|woff2)$/i.test(name)
+const binary=name=>/\.(?:jpg|woff2|mp3)$/i.test(name)
 const utf8=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true})
 const exactConfig=['course','gateWidth','scene','speed','sport','target']
 const assert=(test,reason)=>{if(!test)throw new Error(reason)}
 
 // The whitelist is deliberately closed. Fail on new game files so no asset goes missing silently.
 async function snapshot(root) {
-  for(const directory of ['game','game/src','tools','checks','docs']) {
+  for(const directory of ['game','game/src','game/assets','game/assets/audio','tools','checks','docs']) {
     assert((await lstat(join(root,directory))).isDirectory(),'需要本地源码目录 '+directory)
   }
-  for(const folder of ['game','game/src']) {
+  for(const folder of ['game','game/src','game/assets','game/assets/audio']) {
     for(const item of await readdir(join(root,folder),{withFileTypes:true})) {
       const path=folder+'/'+item.name
-      if(path==='game/src' && item.isDirectory())continue
+      if(['game/src','game/assets','game/assets/audio'].includes(path) && item.isDirectory())continue
       assert(item.isFile() && workspacePaths.includes(path),'未审查的游戏文件或链接 '+path)
     }
   }
@@ -98,7 +100,7 @@ function validateHTML(html,items) {
   assert(typeof html==='string' && /^<!doctype html>\s*<html\b[^>]*>\s*<head>[\s\S]+<\/head>\s*<body\b[^>]*>[\s\S]*<\/body>\s*<\/html>\s*$/i.test(html),'需要完整 HTML')
   assert(html.includes('window.ALPINE_PACKED=true;window.ALPINE_EMBED=true;') &&
     (html.match(/\bwindow\.run\s*=/g)||[]).length===1 && html.includes('window.gameConfig'),'内联入口未使用平台模式')
-  const markup=html.replace(/<script(?: id="trail-engine"| type="text\/plain" id="trail-shell"| id="trail-run" type="application\/json")?>[\s\S]*?<\/script>/gi,'')
+  const markup=html.replace(/<script>[\s\S]*?<\/script>/gi,'')
   assert(!/<(?:script|iframe|base|object|embed)\b|\b(?:href|src|srcset)\s*=\s*["'](?!#|data:)|@import\b|url\(\s*["']?(?!["']?data:|["']?#)/i.test(markup),'文档含外部资源依赖')
   for(const [name,bytes] of items) {
     if(binary(name))assert(html.includes(bytes.toString('base64')),'缺少内联素材 '+name)
@@ -130,7 +132,7 @@ async function compile(root,version) {
     },
     game_metadata:{
       game_id:'alpine-line',version,title:'燃雪山脊 · 全山接力',aspect_ratio:'9:16',orientation:'portrait',responsive:true,supported_orientations:['portrait','landscape'],
-      multiplayer_mode:'single_player',opponents:'local_bots',tags:['双板','单板','越野摩托','翼装','竞速','花式']
+      multiplayer_mode:'single_player',opponents:'none',tags:['山地车','双板','单板','越野摩托','翼装','竞速','花式']
     },
     task_plan:{mode:'original_local',sourceRef:'zaochang#alpine-line'}
   }

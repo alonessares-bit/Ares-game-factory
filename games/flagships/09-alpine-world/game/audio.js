@@ -1,110 +1,174 @@
-// Low mountain wind, granular ski chatter, and a motor layer. No fetched clips.
-import {score,prepareSounds} from './music.js'
+import {score} from './music.js'
+import {clamp} from './src/course.js'
+
+export const clips={
+  bike_hub:'./assets/audio/bike_hub.mp3',
+  board_carve:'./assets/audio/board_carve.mp3',
+  moto_engine:'./assets/audio/moto_engine.mp3',
+  music_main:'./assets/audio/music_main.mp3',
+  sfx_bail:'./assets/audio/sfx_bail.mp3',
+  sfx_finish:'./assets/audio/sfx_finish.mp3',
+  sfx_gate_miss:'./assets/audio/sfx_gate_miss.mp3',
+  sfx_gate_pass:'./assets/audio/sfx_gate_pass.mp3',
+  sfx_grab:'./assets/audio/sfx_grab.mp3',
+  sfx_land_dirt:'./assets/audio/sfx_land_dirt.mp3',
+  sfx_land_snow:'./assets/audio/sfx_land_snow.mp3',
+  sfx_pop:'./assets/audio/sfx_pop.mp3',
+  sfx_preload:'./assets/audio/sfx_preload.mp3',
+  sfx_scrape:'./assets/audio/sfx_scrape.mp3',
+  sfx_spin_whoosh:'./assets/audio/sfx_spin_whoosh.mp3',
+  sfx_sprint:'./assets/audio/sfx_sprint.mp3',
+  sfx_start:'./assets/audio/sfx_start.mp3',
+  sfx_stomp:'./assets/audio/sfx_stomp.mp3',
+  sfx_swap:'./assets/audio/sfx_swap.mp3',
+  sfx_wing_deploy:'./assets/audio/sfx_wing_deploy.mp3',
+  ski_edge:'./assets/audio/ski_edge.mp3',
+  ski_glide:'./assets/audio/ski_glide.mp3',
+  snow_powder:'./assets/audio/snow_powder.mp3',
+  tyre_gravel:'./assets/audio/tyre_gravel.mp3',
+  wind_high:'./assets/audio/wind_high.mp3',
+  wind_low:'./assets/audio/wind_low.mp3',
+  wing_rush:'./assets/audio/wing_rush.mp3'
+}
+const sounds={spring:'preload',jump:'pop',spin:'spin_whoosh',grab:'grab',
+  scrape:'scrape',brake:'scrape',fall:'bail',pass:'gate_pass',miss:'gate_miss',
+  swap:'swap',take:'wing_deploy',touch:'land_snow',start:'start',finish:'finish',sprint:'sprint'}
+export function feedback(e){
+ if(e.type==='landing')return e.result==='stomp'||e.result==='bail'?e.result:e.surface==='gravel'?'land_dirt':'land_snow'
+ return sounds[e.type]
+}
+export function layers(s){
+ const speed=clamp(s.speed/38),high=clamp((speed-.35)/.5),edge=clamp(Math.abs(s.load)+Number(s.braking))
+ const wind=.065+.15*speed+.155*s.throttle,contact=.33*clamp((speed-.08)/.56)
+ const mix={wind_low:(1-high)*wind,wind_high:high*wind*(s.wing?.31:1)}
+ if(s.wing)mix.wing_rush=.24+.23*s.throttle
+ else if(!s.air&&!s.bail){
+   const powder=s.surface==='powder'
+   if(powder)mix.snow_powder=contact*(.93+.25*edge)
+   const snow=contact*(powder?.19:1)
+   if(s.sport==='ski'){
+     mix.ski_glide=snow*(1-.87*edge)
+     mix.ski_edge=snow*edge*1.34
+   }else if(s.sport==='board')mix.board_carve=snow*(.78+.53*edge)
+   else{
+     if(s.surface==='gravel')mix.tyre_gravel=contact*(1.09+.38*edge)
+     else if(!powder)mix.snow_powder=snow*.79
+     if(s.sport==='mtb')mix.bike_hub=(.14+.10*s.throttle)*clamp(speed*2)
+     if(s.sport==='bike')mix.moto_engine=.23+.21*s.throttle
+   }
+ }
+ return mix
+}
+async function bytes(path,signal){
+ if(path.startsWith('data:'))return Uint8Array.from(atob(path.slice(path.indexOf(',')+1)),x=>x.charCodeAt(0)).buffer
+ const response=await fetch(path,{signal})
+ if(!response.ok)throw Error('MP3 '+response.status)
+ return response.arrayBuffer()
+}
 export function alpineSound(){
- let hub,tyre,ratchet,music,mutedMusic=false,lastAudio=-1,pan,carriage,drive,hum
- if(typeof requestIdleCallback==='function')requestIdleCallback(prepareSounds,{timeout:4000})
- let context,bus,noise,wind,edge,bump,rev,growl,motor,osc,ready=false,quiet=false,mode=false,down=false
- const smooth=(param,value,seconds=.051)=>param.setTargetAtTime(value,context.currentTime,seconds)
+ let context,bus,music,ready=false,playing=false,closed=false,quiet=false,enabled=true
+ const abort=new AbortController(),buffers=new Map(),loops=new Map(),retiring=new Set(),hits=new Set(),pending=[]
+ let latest=null
  function init(){
-  if(down)return
-  if(context){if(context.state==='suspended')void context.resume().catch(()=>{});return}
-  try{
-   const c=context=new AudioContext()
-   bus=c.createGain();bus.gain.value=0;bus.connect(c.destination)
-   const b=c.createBuffer(1,c.sampleRate*3,c.sampleRate)
-   const buf=b.getChannelData(0);for(let i=0;i<buf.length;i++)buf[i]=Math.random()*2-1
-   noise=c.createBufferSource();noise.buffer=b;noise.loop=true
-   function band(f,q,src=noise,type='bandpass'){
-    const eq=c.createBiquadFilter(),amp=c.createGain()
-    eq.type=type;eq.frequency.value=f;eq.Q.value=q;amp.gain.value=0;src.connect(eq).connect(amp).connect(bus)
-    return {eq,amp}
-   }
-   wind=band(390,.86);edge=band(1470,.82);bump=band(124,1.48)
-   // Haul rope on the right. Damped sheave chatter rides over the drive.
-   drive=c.createOscillator();drive.type='triangle';drive.frequency.value=108
-   carriage=band(622,4.6);hum=band(170,1.2,drive,'lowpass');drive.start()
-   if(c.createStereoPanner){
-     const liftPan=c.createStereoPanner();liftPan.pan.value=.44;liftPan.connect(bus)
-     for(const a of [hum.amp,carriage.amp]){a.disconnect();a.connect(liftPan)}
-     pan=c.createStereoPanner();edge.amp.disconnect();edge.amp.connect(pan).connect(bus)
-   }
-   try{music=score(c,bus);music.enable(!mutedMusic)}catch{music=null}
-   motor=c.createOscillator();motor.type='sawtooth'
-   osc=c.createOscillator();osc.type='triangle'
-   rev=band(392,1.1,motor,'lowpass');growl=band(151,.4,osc,'lowpass')
-   // A coasting cassette drives a short, high-passed freehub click. Keep
-   // the tyre in its own band so pedalling, freewheeling and flight differ.
-   tyre=band(497,1.2)
-   ratchet=c.createOscillator()
-   const pulse=new Float32Array(24)
-   for(let i=1;i<pulse.length;i++)pulse[i]=1-i/pulse.length
-   ratchet.setPeriodicWave(c.createPeriodicWave(pulse,new Float32Array(pulse.length)))
-   hub=band(2180,1.04,ratchet,'highpass')
-   ratchet.start()
-   motor.start();osc.start();noise.start();ready=true
-   flow()
-  }catch{}
+   if(closed||context)return
+   try{context=new AudioContext({sampleRate:48000})}catch{return}
+   bus=context.createGain();bus.gain.value=quiet?0:.88;bus.connect(context.destination)
+   music=score(context,bus);music.enable(enabled)
+   void Promise.all(Object.entries(clips).map(async ([id,path])=>{
+     try{
+       const data=await bytes(path,abort.signal)
+       if(closed)return
+       const buffer=await context.decodeAudioData(data)
+       if(!closed)buffers.set(id,buffer)
+     }catch{if(!closed)console.warn('无法解码录音',id)}
+   })).then(()=>{
+     if(closed)return
+     ready=true
+     if(playing)start()
+   })
  }
- function flow(){if(ready)smooth(bus.gain,quiet||!mode?0:1.08,.023)}
- function note(hz,type='sine',dur=.167,vol=.118,wait=0,to=hz){
-   if(!ready||quiet)return
-   const c=context,t=c.currentTime+wait
-   const o=c.createOscillator(),a=c.createGain()
-   o.type=type;o.frequency.setValueAtTime(hz,t);o.frequency.exponentialRampToValueAtTime(to,t+dur)
-   o.connect(a).connect(bus);a.gain.setValueAtTime(.0001,t);a.gain.exponentialRampToValueAtTime(vol,t+.008);a.gain.exponentialRampToValueAtTime(.0001,t+dur)
-   o.start(t);o.stop(t+dur+.02);o.onended=()=>{o.disconnect();a.disconnect()}
+ function start(){
+   music.start(buffers.get('music_main'))
+   for(const e of pending.splice(0))event(e)
+   if(latest)update(latest)
  }
- function event(e,s){
-   if(!ready)return
-   switch(e.type){
-    case 'start':note(440,'sine',.32,.094);note(659,'sine',.34,.069,.12);break
-    case 'switch':note(554,'sine',.19,.057);note(831,'sine',.29,.056,.087);break
-    case 'pass':note([370,440,494,554,659,740,880][Math.min(s.chain,6)],'sine',.23,.065);if(s.wing)note(880,'sine',.25,.044,.08,1318);break
-    case 'take':note(129,'triangle',.51,.078,0,415);note(440,'sine',.62,.068,.07,659);break
-    case 'stamp':note(783,'sine',.23,.068,.11);note(1175,'sine',.36,.068,.2);break
-    case 'jump':note(277,'sine',.31,.041,0,554);break
-    case 'miss':note(176,'triangle',.263,.135,0,116);break
-    case 'fall':case 'scrape':note(120,'triangle',.3,.19,0,50);break
-    case 'landing':case 'touch':note(132,'triangle',.27,.235,0,46);break
-    case 'finish':(s.win?[330,415,494,659]:[294,220]).forEach((n,i)=>note(n,'triangle',.49,.116,i*.092))
-   }
+ function voice(id,loop,volume){
+   const buffer=buffers.get(id)
+   if(!buffer)return
+   const src=context.createBufferSource(),gain=context.createGain()
+   src.buffer=buffer;src.loop=loop;gain.gain.value=volume
+   src.connect(gain).connect(bus)
+   const node={src,gain}
+   src.onended=()=>{src.disconnect();gain.disconnect();hits.delete(node);retiring.delete(node)}
+   src.start()
+   return node
+ }
+ function event(e){
+   if(!playing||closed||quiet||!context)return
+   const kind=feedback(e)
+   if(!kind)return
+   if(!ready){if(pending.length<24)pending.push(e);return}
+   const impact=kind==='stomp'||kind==='bail'
+   if(impact)music.duck(kind==='bail')
+   const hit=voice('sfx_'+kind,false,impact?.73:kind.startsWith('gate')?.41:.55)
+   if(hit)hits.add(hit)
  }
  function update(s){
+   if(!playing||closed)return
+   latest=s
    if(!ready)return
-   if(!quiet)music?.update(s)
-   const now=context.currentTime
-   if(now-lastAudio<.014&&lastAudio>=0)return
-   lastAudio=now
-   const airborne=s.wing||s.air,roll=Math.abs(s.load),bike=s.sport==='bike',cycle=s.sport==='mtb',deck=s.sport==='board'
-   const gust=.76+.136*Math.sin(5.1*s.t+.29*s.zone)+.093*Math.cos(8.7*s.t+.4)
-   const rail=.91+.066*Math.sin(s.d*1.725)+.083*Math.cos(.56*s.d)
-   smooth(wind.eq.frequency,94+s.speed*4.5+(airborne?115:0)+82*gust+125*s.throttle*Number(s.wing))
-   smooth(wind.amp.gain,(.021+s.speed*.0016+(s.wing?.099:0))*(s.zone===1?.65:gust))
-   smooth(edge.eq.frequency,(deck?491:759)+roll*(deck?760:1290)+765*s.shudder+239*rail)
-   if(pan)smooth(pan.pan,-.47*s.load)
-   smooth(edge.amp.gain,airborne?0:(.013+.107*roll+.137*s.hit+.108*s.shudder)*rail*(bike?.43:cycle?.34:1),.024)
-   smooth(bump.amp.gain,s.hit*.77+s.shudder*.31+(!airborne?Math.abs(s.force)*.094:0),.022)
-   smooth(ratchet.frequency,Math.max(18,10.27*s.speed))
-   smooth(hub.amp.gain,cycle?.028*(1-.95*s.throttle)*(airborne?.36:rail):0,.039)
-   smooth(tyre.eq.frequency,265+9*s.speed+124*roll)
-   smooth(tyre.amp.gain,cycle&&!airborne?rail*(.059+roll*.075+.026*s.throttle):0,.031)
-   const near=Math.exp(-(((s.d-60)/19)**2))
-   smooth(drive.frequency,106+9*Math.tanh((60-s.d)*.13))
-   smooth(hum.amp.gain,.041*near)
-   smooth(carriage.amp.gain,near*(.045+.10*Math.max(0,Math.cos(s.t*31.4))**5),.013)
-   const revs=52+s.speed*1.13+s.throttle*61+3*Math.sin(32*s.t)
-   smooth(motor.frequency,revs);smooth(osc.frequency,revs*.5+.5*Math.cos(21.5*s.t))
-   smooth(rev.eq.frequency,245+s.throttle*392);smooth(rev.amp.gain,bike?.081+.071*s.throttle:0)
-   smooth(growl.amp.gain,bike?.142:0)
+   music.update(s)
+   const now=context.currentTime,wanted=s.done?{}:layers(s)
+   for(const [id,node] of loops)if(!(id in wanted)){
+     node.gain.gain.setTargetAtTime(0,now,.01)
+     retiring.add(node)
+     node.src.stop(now+.048)
+     loops.delete(id)
+   }
+   for(const [id,volume] of Object.entries(wanted)){
+     let node=loops.get(id)
+     if(!node){
+       if(loops.size+retiring.size>=6)continue
+       node=voice(id,true,0)
+       if(!node)continue
+       loops.set(id,node)
+     }
+     node.gain.gain.setTargetAtTime(volume,now,.033)
+     if(id==='bike_hub')node.src.playbackRate.setTargetAtTime(.84+.45*s.throttle,now,.055)
+     if(id==='moto_engine')node.src.playbackRate.setTargetAtTime(.69+.5*s.throttle+s.speed*.018,now,.055)
+   }
  }
- return {init,event,update,
+ function clear(){
+   music?.stop()
+   for(const {src,gain} of [...loops.values(),...retiring,...hits]){src.stop();src.disconnect();gain.disconnect()}
+   loops.clear();retiring.clear();hits.clear();pending.length=0;latest=null
+ }
+ function play(v,preserve=false){
+   if(closed)return
+   playing=v
+   if(!context)return
+   if(v){
+     void context.resume().catch(()=>{})
+     if(ready)start()
+   }else{
+     if(!preserve)clear()
+     void context.suspend().catch(()=>{})
+   }
+ }
+ return {init,play,event,update,
+   mute(v){quiet=v;if(bus)bus.gain.setTargetAtTime(v?0:.88,context.currentTime,.009)},
+   music(v){enabled=v;music?.enable(v)},
    copy(){
-     if(!ready||!context?.createMediaStreamDestination)return
+     if(closed||!context?.createMediaStreamDestination)return
      const dest=context.createMediaStreamDestination();bus.connect(dest)
      const track=dest.stream.getAudioTracks()[0]
-     let closed=false
-     return {track,close(){if(closed)return;closed=true;try{bus.disconnect(dest)}catch{};track?.stop()}}
-   },music(v){mutedMusic=!v;music?.enable(v)},
-   mute(v){quiet=v;flow()},play(v){mode=v;flow();if(v)music?.start();else music?.stop()},
-   dispose(){if(down)return;down=true;ready=false;music?.dispose();for(const n of [noise,motor,osc,drive,ratchet])try{n?.stop();n?.disconnect()}catch{};bus?.disconnect();context?.close().catch(()=>{})}}
+     let done=false
+     return {track,close(){if(done)return;done=true;bus.disconnect(dest);track?.stop()}}
+   },
+   dispose(){
+     if(closed)return
+     closed=true;abort.abort();clear();buffers.clear()
+     music?.dispose();bus?.disconnect();void context?.close().catch(()=>{})
+   }
+ }
 }

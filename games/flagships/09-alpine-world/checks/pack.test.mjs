@@ -24,17 +24,22 @@ const digest=async dir=>Object.fromEntries(await Promise.all(names.map(async nam
   return [name,{bytes:bytes.length,sha256:hash(bytes),mtime:(await stat(file,{bigint:true})).mtimeNs}]
 })))
 
-test('源码站可按需提供与离线试玩一致的挑战模板，拒绝写入',async t=>{
+test('源码站已移除三门挑战导出页与回放脚本',async t=>{
   const app=await startServer({port:0})
   t.after(()=>app.close())
-  const url=app.url+'trail-offline.html'
-  const reply=await fetch(url)
-  assert.equal(reply.status,200)
-  assert.equal(reply.headers.get('cache-control'),'no-store')
-  const html=await reply.text()
-  assert.equal(hash(html),hash(await renderHTML()))
-  for(const id of ['shell','style','engine'])assert(html.includes('id="trail-'+id+'"'))
-  assert.equal((await fetch(url,{method:'POST'})).status,405)
+  for(const path of ['trail-offline.html','pass.js','replay.js','src/reel.js']){
+    for(const method of ['GET','HEAD'])assert.equal((await fetch(app.url+path,{method})).status,404)
+  }
+  assert.equal((await fetch(app.url+'trail-offline.html',{method:'POST'})).status,405)
+})
+
+test('源码、单文件和内联玩家包直接提供出发和再来一局，均无高光拦截',async()=>{
+  const source=await Promise.all(['index.html','game.js'].map(name=>readFile(join(root,'game',name),'utf8')))
+  for(const html of [source.join('\n'),await renderHTML(),await renderHTML({packed:true})]){
+    assert.match(html,/id="start"/)
+    assert.match(html,/再来一局/)
+    assert.doesNotMatch(html,/高光|接手三门|三门挑战|ALPINE_PRACTICE|id="(?:cinema|watch|trail-[^"]+)"|MediaRecorder/)
+  }
 })
 
 function inspectTar(gz) {
@@ -96,6 +101,7 @@ test('三包在工程根目录可复验，所有写入都在 qa/packages 的临�
     assert.deepEqual(Object.keys(full.workspace),['files'])
     for(const k of playKeys)assert.deepEqual(full[k],play[k])
     assert.deepEqual(play.asset_map,{})
+    assert.equal(play.game_metadata.opponents,'none')
     assert.equal(play.game_metadata.game_id,'alpine-line')
     assert.equal(play.game_metadata.version,'v1')
     assert.equal(full.session_version_id,'alpine-line@v1')
@@ -118,7 +124,7 @@ test('三包在工程根目录可复验，所有写入都在 qa/packages 的临�
     const expected=[...(await paths(join(root,'game'))).map(n=>'game/'+n),
       'README.md','package.json','package-lock.json','docs/三包对接.md',
       ...['build','serve','server','ranking','distribute'].map(n=>'tools/'+n+'.mjs'),
-      ...['pack','rules','ranking'].map(n=>'checks/'+n+'.test.mjs')].sort()
+      'checks/ride.mjs',...['pack','rules','ranking'].map(n=>'checks/'+n+'.test.mjs')].sort()
     assert.deepEqual([...workspacePaths],expected)
     assert.deepEqual(Object.keys(full.workspace.files),expected)
     const archive=join(dest,'workspace.tar.gz')
@@ -130,7 +136,7 @@ test('三包在工程根目录可复验，所有写入都在 qa/packages 的临�
     let binaries=0
     for(const name of expected) {
       const bytes=await readFile(join(root,name)),value=full.workspace.files[name]
-      if(/\.(?:jpg|woff2)$/i.test(name)) {
+      if(/\.(?:jpg|woff2|mp3)$/i.test(name)) {
         assert.deepEqual(Object.keys(value),['encoding','data'])
         assert.equal(value.encoding,'base64')
         assert.equal(value.data,bytes.toString('base64'))
@@ -152,7 +158,7 @@ test('三包在工程根目录可复验，所有写入都在 qa/packages 的临�
         assert(expected.includes(relativePath),'丢失相对链接 '+name+' -> '+href)
       }
     }
-    assert.equal(binaries,4)
+    assert.equal(binaries,31)
     assert.equal(receipt.sourceCount,expected.length)
   })
   await t.test('用解出的工具和既有依赖重建，三包字节相同，额外缓存及本机数据不会进入归档',async()=>{
@@ -210,4 +216,38 @@ test('三包在工程根目录可复验，所有写入都在 qa/packages 的临�
     await assert.rejects(stat(bad),{code:'ENOENT'})
     assert.deepEqual(await digest(dest),before)
   })
+})
+
+import {clips} from '../game/audio.js'
+test('27 real MP3s, no synthetic sources, self-contained URLs and published attribution',async()=>{
+ const files=await readdir(join(root,'game/assets/audio'))
+ assert.equal(files.length,27)
+ assert.deepEqual(Object.keys(clips).sort(),files.map(f=>f.slice(0,-4)).sort())
+ const html=await renderHTML()
+ assert.equal((html.match(/data:audio\/mpeg;base64,/g)||[]).length,27)
+ let size=0
+ for(const [id,path] of Object.entries(clips)){
+   assert.equal(path,'./assets/audio/'+id+'.mp3')
+   const bytes=await readFile(join(root,'game',path))
+   size+=bytes.length
+   assert(html.includes('data:audio/mpeg;base64,'+bytes.toString('base64')))
+ }
+ assert.equal(size,1505451)
+ for(const file of ['audio.js','music.js']){
+   const code=await readFile(join(root,'game',file),'utf8')
+   assert.doesNotMatch(code,/createOscillator|OscillatorNode|createPeriodicWave|createBuffer\(|getChannelData|Math\.(?:random|sin|cos)/)
+ }
+ assert(!html.includes('createOscillator'))
+ for(const term of ['Neolith','Kevin MacLeod','USUAN1100140','https://creativecommons.org/licenses/by/4.0/','Fupicat','48-bar loop'])assert(html.includes(term))
+})
+
+test('source player serves the 27 MP3 files as audio/mpeg without transcoding',async t=>{
+ const app=await startServer({port:0})
+ t.after(()=>app.close())
+ for(const path of Object.values(clips)){
+   const response=await fetch(new URL(path,app.url))
+   assert.equal(response.status,200)
+   assert.equal(response.headers.get('content-type'),'audio/mpeg')
+   assert((await readFile(join(root,'game',path))).equals(Buffer.from(await response.arrayBuffer())))
+ }
 })

@@ -174,7 +174,7 @@ export function createRanking({file}={}) {
       let replay
       try {
         const settings=configure(data.settings)
-        if(settings.course==='free'||data.commands?.[0]?.[0]!==1)throw Error('not a race log')
+        if(settings.course==='free')throw Error('not a race log')
         replay=runReplay(settings,data.commands)
         if(!replay.done||!replay.win||replay.free||replay.route!==stampKey(settings)||
            !Number.isFinite(replay.elapsed)||replay.elapsed<=0)throw Error('invalid result')

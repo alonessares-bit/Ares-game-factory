@@ -97,7 +97,7 @@ test('拒绝自报成绩、错序或越界输入、失败、自由滑行和终�
   for(const bad of [{...payload(),elapsed:0},{...payload(),passed:99},{...payload(),key},payload('abcde'),payload('ABCDE!'),payload('测试号00'),payload(12345),null]) {
     assert.equal((await json(post(env.url,bad),400)).ok,false)
   }
-  for(const commands of [[],[[0,0,0]],[[2,0,0]],[[1,101,0]],[[1,0,2]],[[1,0,0],[1,1,1]],[[1,0,0],[12001,0,0]],[[1,0,0],[1000,0,0]],[[1,0.5,1]]]) {
+  for(const commands of [[],[[0,0,0]],[[2,0,0]],[[1,101,0]],[[1,0,128]],[[1,0,24]],[[1,0,0],[1,1,1]],[[1,0,0],[12001,0,0]],[[1,0,0],[1000,0,0]],[[1,0.5,1]]]) {
     assert.equal((await json(post(env.url,payload('RID01',commands)),422)).code,'replay_rejected')
   }
   for(const cfg of [{...settings,course:'free'},{...settings,gateWidth:2},{...settings,unknown:1},{...settings,course:'glide'}]) {
@@ -184,8 +184,9 @@ test('损坏的表不被覆盖，写入失败也不会把未落盘成绩放进�
   await json(post(env.url,payload()))
   assert.equal((await get(env.url)).entries.length,1)
 })
-test('Edge 完赛后重启本机服务，Chrome 实际完赛并在成绩榜看到两位雪友',
-  {skip:process.env.RANKING_BROWSERS!=='1',timeout:120_000},async t=>{
+const firstBrowser=process.env.RANKING_BROWSERS==='chromium'?'Chromium':'Edge'
+test(firstBrowser+' 完赛后重启本机服务，Chrome 实际完赛并在成绩榜看到两位雪友',
+  {skip:!['1','chromium'].includes(process.env.RANKING_BROWSERS),timeout:120_000},async t=>{
   const env=await fixture(t)
   const {chromium}=await import('playwright')
   const result={kind:'本机浏览器自动化，独立临时配置，无真人或外网',rows:[],restarted:false}
@@ -195,8 +196,8 @@ test('Edge 完赛后重启本机服务，Chrome 实际完赛并在成绩榜看�
     if(oldTemp===undefined)delete process.env.TEMP;else process.env.TEMP=oldTemp
     if(oldTmp===undefined)delete process.env.TMP;else process.env.TMP=oldTmp
   })
-  for (const [name,channel] of [['Edge','msedge'],['Chrome','chrome']]) {
-    const browser=await chromium.launch({channel,headless:true,args:['--enable-unsafe-swiftshader','--disable-background-networking','--disable-component-update','--no-first-run','--mute-audio']})
+  for (const [name,channel] of [[firstBrowser,firstBrowser==='Edge'?'msedge':undefined],['Chrome','chrome']]) {
+    const browser=await chromium.launch({channel,executablePath:channel?undefined:process.env.CHROMIUM_EXECUTABLE_PATH,headless:true,args:[...(process.platform==='darwin'?['--enable-gpu','--use-angle=metal']:[]),'--enable-unsafe-swiftshader','--disable-background-networking','--disable-component-update','--no-first-run','--mute-audio']})
     try {
       const ctx=await browser.newContext({viewport:{width:1060,height:720},serviceWorkers:'block'})
       const blocked=[],errors=[]
@@ -214,7 +215,8 @@ test('Edge 完赛后重启本机服务，Chrome 实际完赛并在成绩榜看�
       await page.goto(raceUrl)
       const head=await handshake
       assert.equal(head.headers()['x-alpine-ranking'],'local-v1')
-      await page.waitForSelector('[data-state=lobby]')
+      await page.waitForFunction(()=>document.body.dataset.state!=='loading')
+      assert.equal(await page.getAttribute('body','data-state'),'lobby',errors.join(' '))
       if(name==='Chrome') {
         await page.locator('#rank').click()
         await page.getByText('雪友 '+result.rows[0].rider,{exact:false}).first().waitFor()
@@ -224,9 +226,9 @@ test('Edge 完赛后重启本机服务，Chrome 实际完赛并在成绩榜看�
       const received=page.waitForResponse(r=>r.url()===env.url+'api/ranking'&&r.request().method()==='POST',{timeout:32_000})
       await page.locator('#start').click()
       await page.waitForSelector('[data-state=play]')
-      const input=name==='Edge'?'Space':'ArrowRight'
+      const input=name===firstBrowser?'Space':'ArrowRight'
       await page.keyboard.down(input)
-      await page.waitForTimeout(name==='Edge'?370:300)
+      await page.waitForTimeout(name===firstBrowser?370:300)
       await page.keyboard.up(input)
       const response=await received
       assert.equal(response.status(),200)
@@ -240,6 +242,8 @@ test('Edge 完赛后重启本机服务，Chrome 实际完赛并在成绩榜看�
       assert.equal(reply.entry.passed,simulated.passed)
       assert.equal(reply.entry.rider,request.rider)
       await page.waitForSelector('[data-state=won]')
+      assert.equal(await page.locator('#watch, #cinema, .movie').count(),0)
+      assert.equal((await page.locator('#actions .primary').innerText()).trim(),'再来一局')
       await page.locator('#netRank').filter({hasText:'本站第'}).waitFor()
       await page.waitForTimeout(600)
       await page.locator('#actions').getByRole('button',{name:'成绩榜'}).click()
@@ -252,10 +256,27 @@ test('Edge 完赛后重启本机服务，Chrome 实际完赛并在成绩榜看�
       assert.deepEqual(errors,[])
       assert.deepEqual(blocked,[])
       await page.screenshot({path:join(root,name.toLowerCase()+'.png')})
+      await page.locator('#actions').getByRole('button',{name:'返回'}).click()
+      await page.locator('[data-state=won] #actions .primary').click()
+      await page.waitForSelector('[data-state=play]')
+      assert.equal(await page.locator('#stylePts').textContent(),'0')
+      assert.match(await page.locator('#record').textContent(),/个人最佳/)
       result.rows.push({browser:name,version:browser.version(),rider:request.rider,commands:request.commands.length,
         key:route,elapsed:reply.entry.elapsed,passed:reply.entry.passed,rankAtSubmission:reply.rank,visible,blocked,errors})
     }finally{await browser.close()}
-    if(name==='Edge'){await env.restart();result.restarted=true}
+    if(name===firstBrowser){await env.restart();result.restarted=true}
   }
   await writeFile(join(root,'browser-results.json'),JSON.stringify(result,null,2)+'\n')
+})
+
+test('the server replays turns, sprint, jump, spin and flip under the isolated solo rules',async t=>{
+ const {teamRun}=await import('./ride.mjs')
+ const env=await fixture(t)
+ const tour=teamRun({sport:'ski'})
+ assert(tour.stomps>0&&tour.log.some(r=>r[2]===8)&&tour.log.some(r=>r[2]===16))
+ const result=await json(post(env.url,payload('AW009',tour.log,tour.cfg)))
+ assert.equal(result.key,tour.route)
+ assert.equal(result.entry.elapsed,tour.elapsed)
+ assert.equal(result.entry.passed,tour.passed)
+ assert.equal((await fetch(board(env.url,tour.route.replace(/^a6-/,'a5-')))).status,400)
 })

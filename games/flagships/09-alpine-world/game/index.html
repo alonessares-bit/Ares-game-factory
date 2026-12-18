@@ -4,9 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#111e30">
-<meta name="description" content="双板压弯，单板抓板，摩托冲坡，再从山脊滑入空中。">
+<meta name="description" content="双板压弯，山地车冲坡，单板抓板，再从山脊滑入空中。">
 <title>燃雪山脊 · 全山接力</title>
-<!--alpine-config--><script id="trail-run" type="application/json">{}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Crect width='44' height='44' rx='9' fill='%23132238'/%3E%3Cpath d='M3 34 20 6 24 13 12 34ZM17 34 28 15 40 34H31L28 28 24 34' fill='%23ebff44'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="./style.css">
 </head>
@@ -34,7 +33,7 @@
 <symbol id="i-mountain" viewBox="0 0 24 24"><path d="m2 20 10-16 10 16zM8 11l4 3 4-3"/></symbol>
 </defs></svg>
 <main id="app">
- <canvas id="world" aria-label="燃雪山脊三维赛场，按 A 或 D 压弯，空格发动运动动作，P 暂停。"></canvas>
+ <canvas id="world" aria-label="燃雪山脊三维赛场，按 A 或 D 压弯，空格跳，J 转体，K 空翻，Shift 冲刺，P 暂停。"></canvas>
  <div id="film" class="shade"></div>
  <section id="loading"><svg><use href="#alpine"/></svg><strong>ALPINE LINE</strong><span id="status">正在准备雪道</span><button id="retry" hidden>重新载入</button></section>
  <div id="brand"><svg><use href="#alpine"/></svg><strong>ALPINE<span>LINE</span></strong></div>
@@ -50,7 +49,6 @@
    <div class="hero"><div class="eyebrow"><i></i><b id="tagline">全山接力</b><small id="issue">01 — 05</small></div>
     <h1>燃雪山脊</h1>
    </div>
-   <button id="watch" type="button" aria-label="看接力示范，可随时接手"><i></i><span><small>路线示范　/　AI 操作</small><b>看高光，接着玩</b></span></button>
    <div id="selector">
     <button id="courseBtn" title="选择赛道" aria-label="选择赛道"><span class="routeCode" id="rcNum">01</span><b id="courseName">越峰联赛</b><span class="routeSwap">换赛道</span><svg><use href="#i-next"/></svg><small id="routeInfo">1.72 km　/　72 s</small></button>
     <p id="story">从雪峰出发，飞越冰谷，再落雪冲线。</p>
@@ -67,17 +65,24 @@
    <div id="condition"><div class="compass"><svg><use href="#i-mountain"/></svg><strong id="elevation">3,840 M</strong></div><b id="weather">北坡　/　暮光</b></div>
  </section>
  <section id="hud" aria-label="比赛状态">
+  <div id="rush" aria-hidden="true"></div>
   <div class="timing"><small id="lap"></small><div><b id="timer">00:00.00</b><span id="penalty"></span></div><span id="record"></span></div>
   <div id="progress"><div id="progressbar"><i></i><u></u></div><div id="sections"></div></div>
   <div id="callout"><div id="next"><span id="steer"></span><b id="cue"></b><span id="away"></span></div><div id="feed"></div></div>
   <div id="middle"><div id="transition"></div><div id="verse"></div></div>
-  <div class="odo"><div class="speed"><b id="km">79</b><small>KM/H</small></div><div class="ticks"><i></i></div><div class="outfit"><svg><use href="#i-ski"/></svg><span id="sportLabel">双板</span><span id="place"></span></div></div>
-  <div id="score"><div class="pass"><span id="gateText">过门</span><b id="count">0/36</b></div><div id="styleLine">花式 <b id="stylePts">0</b></div><small id="needed"></small></div>
-  <div id="objective" hidden></div><div id="power"><i></i></div><div id="how"></div>
-  <nav id="touch" aria-label="触屏控制">
-   <button data-axis="-1" aria-label="左转"><svg><use href="#i-left"/></svg></button>
-   <button data-axis="1" aria-label="右转"><svg><use href="#i-next"/></svg></button>
-   <button id="hold">蓄力</button>
+  <div class="odo"><div id="drive"></div><div class="speed"><b id="km">79</b><small>KM/H</small></div><div class="ticks"><i></i></div><div class="outfit"><svg><use href="#i-ski"/></svg><span id="sportLabel">双板</span><span id="surface"></span></div></div>
+  <div id="score"><div class="pass"><span id="gateText">过门</span><b id="count">0/36</b></div><div id="styleLine">花式 <b id="stylePts">0</b> <em id="combo">×1</em></div><small id="needed"></small></div>
+  <div id="objective" hidden></div><div id="how"></div>
+  <div id="rail" hidden aria-hidden="true"><i id="knob"></i><span>刹车</span></div>
+  <nav id="touch" aria-label="动作">
+   <button id="spin"><svg viewBox="0 0 24 24"><path/></svg><b id="spinName">转体</b></button>
+   <button id="flip"><svg viewBox="0 0 24 24"><path/></svg><b id="flipName">空翻</b></button>
+   <button id="jump"><svg viewBox="0 0 24 24"><path/></svg><b id="jumpName">跳</b></button>
+   <button id="sprint">
+    <svg class="meter" viewBox="0 0 80 80"><circle cx="40" cy="40" r="36"/><circle id="energy" cx="40" cy="40" r="36" pathLength="100"/></svg>
+    <svg class="bolt" viewBox="0 0 24 24"><path d="M6 13 13 2h5l-4 8h5L7 23l3-10z"/></svg>
+    <b id="sprintName">冲刺</b><small id="sprintSub">100%</small>
+   </button>
   </nav>
   <button id="swap">换装备</button>
  </section>
@@ -86,12 +91,6 @@
   <button id="music" type="button" aria-label="背景配乐" aria-pressed="true">配乐开</button>
   <p class="eyebrow" id="kicker"></p><h2 id="panelHeading"></h2>
   <div id="details"></div><div id="actions"></div></div>
- </section>
- <section id="cinema" aria-label="本局高光" hidden>
-   <div class="filmText"><div class="eyebrow"><i></i><b id="movieName">本局回放</b></div><strong id="movieCaption"></strong></div>
-   <button id="exitFilm" class="icon" aria-label="返回成绩" title="返回成绩"><svg><use href="#i-cross"/></svg></button>
-   <div class="filmTools"><button id="grab" hidden>从这刻接手</button><button id="sendcut" hidden>导出挑战</button><button id="again" hidden>再看一次</button><button id="rec">录制高光</button><a id="save" download hidden>保存片段</a></div>
-   <div id="filmRail"><i id="movieMeter"></i></div>
  </section>
  <div id="note" role="status"></div>
 </main>

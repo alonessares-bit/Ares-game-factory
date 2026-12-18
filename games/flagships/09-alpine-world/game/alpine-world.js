@@ -128,7 +128,7 @@ export function world(T,scene,baked){
   })
   // A 3.2 m repeat of fractured shale and sand. RG are relief and tone,
   // B marks exposed faces, A retains ambient occlusion under each chip.
-  const trail={value:0},gravel={value:noise}
+  const takeoff={value:0},trail={value:0},gravel={value:noise}
   function scree(){
     const n=mobile?256:512,buf=new Uint8Array(n*n*4),unit=n/512
     let seed=994761
@@ -164,21 +164,17 @@ export function world(T,scene,baked){
 
   const snow=new T.MeshStandardMaterial({map:pisteMap,color:0xe9efff,roughnessMap:pisteMap,bumpMap:pisteMap,bumpScale:mobile?.008:.013,roughness:.93})
   snow.onBeforeCompile=shader=>{
-    shader.uniforms.trailOpen=trail;shader.uniforms.gravelMap=gravel
+    shader.uniforms.takeoff=takeoff;shader.uniforms.trailOpen=trail;shader.uniforms.gravelMap=gravel
     shader.uniforms.snowNoise={value:noise};shader.uniforms.erosion={value:mineral}
     shader.vertexShader='varying vec3 ws;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nws=position;')
-    shader.fragmentShader='uniform sampler2D gravelMap;uniform float trailOpen;varying vec3 ws;uniform sampler2D snowNoise;uniform sampler2D erosion;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+    shader.fragmentShader='uniform sampler2D gravelMap;uniform float trailOpen,takeoff;varying vec3 ws;uniform sampler2D snowNoise;uniform sampler2D erosion;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       float exposed=0.,roughTrail=.91,reliefTrail=0.,tyreCut=0.,apron=0.;
-      if(trailOpen>.5&&ws.z>-735.){
+      if(trailOpen>1.5||(trailOpen>.5&&ws.z<=-308.&&ws.z>-704.)){
         float d=-ws.z;
         float x=ws.x-5.*sin(d*.019)-8.*sin(d*.0107)-2.35*sin(d*.031)-10.6*sin(d*.0046);
-        // Melt follows the curved route. Keep the actual ramps, raised median
-        // and both forks snow covered, including painted take-off markings.
-        float thaw=smoothstep(117.,154.,d)*(1.-smoothstep(692.,730.,d));
-        thaw*=1.-smoothstep(181.,201.,d)*(1.-smoothstep(228.,248.,d));
-        thaw*=1.-smoothstep(352.,390.,d)*(1.-smoothstep(554.,580.,d));
-        thaw*=1.-smoothstep(607.,628.,d)*(1.-smoothstep(655.,681.,d));
+        // A continuous gravel corridor across both branches and the lips.
+        float thaw=1.;
         vec2 uv=ws.xz;
         vec4 silts=texture2D(erosion,uv*vec2(.086,.041));
         vec4 scree=texture2D(erosion,uv*vec2(.267,.171));
@@ -200,13 +196,13 @@ export function world(T,scene,baked){
         tyreCut*=.78+.057*mudNoise+.28*silts.r;
         float cut=clamp(.45*silts.g+.55*scree.r+.26*(grit.r-.4),0.,1.);
         float shoulder=abs(side)+.48*sin(d*.077)+.26*sin(d*.125-x*.27)+2.77*(silts.r-.5)+.751*(cut-.46);
-        float width=4.78*thaw-.67;
+        float width=12.7;
         float boundary=width-shoulder-.52*(grit.g-.461)-.46*(chips.b-.47);
         float shoulderMask=smoothstep(-.35,.32,boundary);
         apron=(1.-smoothstep(-.06,.94,abs(boundary+.2)))*smoothstep(.043,.48,thaw);
         float bank=smoothstep(1.03,3.58,abs(side)+.59*(silts.g-.52));
         float ice=smoothstep(.698,.837,cut+.125*silts.r+.213*(chips.g-.48)+.117*bank-.12*rubber);
-        exposed=shoulderMask*(1.-(.094+.893*bank)*ice)*smoothstep(.02,.39,thaw);
+        exposed=shoulderMask*(1.-(.02+.13*bank)*ice)*smoothstep(.02,.39,thaw);
         float slush=clamp(.69*apron+.47*bank*ice,0.,1.);
         vec4 damp=texture2D(erosion,vec2(.27*side+.077*sin(d*.14),d*.033));
         float runnel=smoothstep(.251,.653,damp.g*.51+.49*damp.r+.22*rubber);
@@ -215,8 +211,8 @@ export function world(T,scene,baked){
         float pebble=clamp(.38*grit.b+.66*chips.b,0.,1.);
         float coarse=(grit.g-.47)*1.18+(chips.g-.47)*1.29;
         float stain=clamp(.68*silts.r+.46*scree.r+coarse*.38-.27*smear,0.,1.);
-        vec3 earth=mix(vec3(.024,.019,.015),vec3(.251,.191,.138),stain);
-        vec3 aggregate=mix(earth,vec3(.232,.214,.201),pebble*.696);
+        vec3 earth=mix(vec3(.024,.019,.015),vec3(.356,.189,.081),stain);
+        vec3 aggregate=mix(earth,vec3(.232,.214,.201),pebble*.37);
         aggregate*=1.29-.51*runnel;
         aggregate=mix(aggregate,vec3(.206,.184,.157),slush*.577);
         aggregate*=1.-.22*apron;
@@ -284,6 +280,13 @@ export function world(T,scene,baked){
       outgoingLight+=vec3(1.,.58,.211)*sheen*(.056+.272*dune+.77*chip*chip)*(.11+.89*key);
       outgoingLight+=vec3(1.,.86,.62)*sparkle*smoothstep(.39,.73,wind.g)*1.72*(.26+key);
       outgoingLight=mix(outgoingLight,roadLight,exposed);
+      // Eight metres of luminous chevrons, projected onto the actual surface.
+      float runway=takeoff+p.y;
+      if(runway>=0.&&runway<=8.&&abs(u)<10.){
+        float chevron=abs(fract((runway-abs(mod(u+2.,4.)-2.)*.52)*.42)-.5);
+        float ink=max(1.-smoothstep(.08,.14,chevron),step(9.55,abs(u)));
+        outgoingLight=mix(outgoingLight,vec3(.82,1.08,.032),.22+.66*ink);
+      }
       float gorge=smoothstep(1104.,1152.,-p.y)*(1.-smoothstep(1423.,1493.,-p.y));
       ${glacierShader}
       #include <opaque_fragment>`)
@@ -354,8 +357,9 @@ export function world(T,scene,baked){
     xyz.needsUpdate=sp.needsUpdate=true
   }
   return {
-    update(d,t,camera,blue=0,dirt=false){
-      trail.value=dirt?1:0
+    update(d,t,camera,blue=0,dirt=false,nextLip=-1){
+      takeoff.value=nextLip
+      trail.value=dirt
       if(dirt&&gravel.value===noise)gravel.value=scree()
       sky.material.uniforms.dusk.value=blue;crags.material.color.setRGB(1-.33*blue,1-.22*blue,1-.12*blue)
       sky.position.copy(camera.position)
